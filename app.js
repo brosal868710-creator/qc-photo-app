@@ -209,7 +209,7 @@ async function loadFile(f, restore) {
     if (seq !== loadSeq) return;
     img = im; photoTime = time; photoId = restore ? restore.id : Date.now();
     anns = restore ? restore.anns : []; savedState = restore ? restore.saved : null;
-    undoStack = []; updateUndo(); sel = -1; armed = -1;
+    undoStack = []; updateUndo(); sel = -1; armed = -1; view.scale = null;
     btns.forEach(b => b.classList.remove('armed'));
     placeHint.classList.add('hidden'); selBar.classList.add('hidden');
     emptyHint.classList.add('hidden');
@@ -255,7 +255,12 @@ $('btnRot').onclick = () => {   // 每按一次顺时针转 45°
 };
 $('btnDone').onclick = () => { deselect(); armed = -1; btns.forEach(b=>b.classList.remove('armed')); placeHint.classList.add('hidden'); updateArmedLabel(); setSheet(true); draw(); };
 
-/* ================= 视图变换 ================= */
+/* ================= 视图变换 (双指缩放 · 平移) ================= */
+// view.scale = null → 整张照片适应舞台; 否则为放大后的缩放值 (屏幕px / 图片px)
+// view.cx, cy = 舞台中心对应的图片坐标 → 舞台尺寸变化时画面不跳
+const view = { scale: null, cx: 0, cy: 0 };
+const MAX_ZOOM = 8;                                  // 相对"整张"的最大倍数
+const fitScale = r => Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
 function resize() {
   const r = stage.getBoundingClientRect();
   cv.width = Math.round(r.width * dpr);
@@ -265,12 +270,31 @@ function resize() {
 new ResizeObserver(() => { resize(); draw(); }).observe(stage);   // 画布跟随舞台尺寸(选中栏出现/旋转屏幕)
 
 function fit() {
-  const r = stage.getBoundingClientRect();
-  viewScale = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
-  viewOx = (r.width - img.naturalWidth * viewScale) / 2;
-  viewOy = (r.height - img.naturalHeight * viewScale) / 2;
+  const r = stage.getBoundingClientRect(), base = fitScale(r);
+  if (view.scale && view.scale <= base * 1.02) view.scale = null;
+  viewScale = view.scale || base;                    // 舞台变化时保持放大倍率不变
+  // 放大时不能把照片拖出画面; 照片比舞台小的方向保持居中
+  const center = (c, size, room) => {
+    const half = room / 2 / viewScale;
+    return !view.scale || size <= half * 2 ? size / 2 : Math.max(half, Math.min(size - half, c));
+  };
+  view.cx = center(view.cx, img.naturalWidth, r.width);
+  view.cy = center(view.cy, img.naturalHeight, r.height);
+  viewOx = r.width / 2 - view.cx * viewScale;
+  viewOy = r.height / 2 - view.cy * viewScale;
 }
 function toImg(sx, sy) { return { x: (sx - viewOx) / viewScale, y: (sy - viewOy) / viewScale }; }
+/* 缩放到 scale, 并让图片点 p 落在舞台的 q 处 */
+function zoomTo(scale, p, q) {
+  const r = stage.getBoundingClientRect(), base = fitScale(r);
+  view.scale = Math.max(base, Math.min(base * MAX_ZOOM, scale));
+  view.cx = p.x - (q.x - r.width / 2) / view.scale;
+  view.cy = p.y - (q.y - r.height / 2) / view.scale;
+  fit(); redraw();
+}
+let raf = 0;                                          // 手势中每帧最多重绘一次
+function redraw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); }
+$('btnFit').onclick = () => { view.scale = null; fit(); draw(); };
 
 /* ================= 箭头几何与样式 =================
    局部坐标: 原点在箭头中心, 箭头朝上(tip 朝 -Y).  世界: (a.x, a.y)=缺陷点, ang=中心→tip 方向.
@@ -351,7 +375,11 @@ function draw() {
   // 标注
   ctx.setTransform(dpr * viewScale, 0, 0, dpr * viewScale, dpr * viewOx, dpr * viewOy);
   anns.forEach((a, i) => drawAnn(ctx, a, i === sel));
-  if (!drag) placeSelBar();
+  if (!drag && !pinch && !(pan && pan.moved)) placeSelBar();   // 手势进行中工具栏不跳动
+  // "整张照片"按钮: 放大时显示, 不被下方工具栏挡住
+  const fitBtn = $('btnFit');
+  fitBtn.classList.toggle('hidden', !view.scale);
+  fitBtn.style.bottom = !selBar.classList.contains('hidden') && !selBar.classList.contains('top') ? selBar.offsetHeight + 20 + 'px' : '';
 }
 
 function drawAnn(c, a, isSel) {
@@ -360,7 +388,9 @@ function drawAnn(c, a, isSel) {
   const edge = isSel ? SEL_Y : WHITE;
   // 阴影以画布像素为单位 → 乘当前缩放, 使屏幕预览与保存的图片一致
   const t = c.getTransform(), k = Math.hypot(t.a, t.b);
-  const shadow = () => { c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = fs * 0.3 * k; c.shadowOffsetY = fs * 0.1 * k; };
+  // 手势进行中屏幕上不画阴影 (放大时阴影很耗性能, 会卡顿)
+  const moving = c === ctx && (pinch || (drag && drag.moved) || (pan && pan.moved));
+  const shadow = () => { if (moving) return; c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = fs * 0.3 * k; c.shadowOffsetY = fs * 0.1 * k; };
 
   // —— 缺陷红圈 (中心不打点, 避免盖住针眼等小缺陷) ——
   c.save(); shadow();
@@ -407,7 +437,7 @@ function drawAnn(c, a, isSel) {
 /* —— 选中: 尾部旋转手柄 (屏幕上至少约 13px 半径) —— */
 function handleOf(a) {
   const { AL, fs } = dims(a);
-  const r = Math.max(fs * 0.55, 13 / viewScale);
+  const r = Math.min(Math.max(fs * 0.55, 13 / viewScale), 18 / viewScale);   // 屏幕上 13–18px
   return { ...toWorld(centerCtx(a), 0, AL / 2 + fs * 0.3 + r), r };
 }
 function drawHandle(c, a) {
@@ -443,18 +473,49 @@ function hitHandle(a, p) {
   return Math.hypot(p.x - h.x, p.y - h.y) < Math.max(h.r * 1.4, 22 / viewScale);
 }
 
-/* ================= 触摸交互 ================= */
-let drag = null;   // {mode:'move'|'rotate', idx, before, cx,cy, ax,ay, startAng, startPtr}
+/* ================= 触摸交互 =================
+   单指: 拖动标注 / 旋转手柄 / 空白处点按(放置·取消选中) / 放大后空白处拖动 = 平移
+   双指: 缩放 + 平移.   放置在抬手时才发生, 所以缩放时不会误放标注.          */
+let drag = null;     // {mode:'move'|'rotate', id, idx, before, prevSel, t, moved, cx,cy, ax,ay, startAng, startPtr}
+let pan = null;      // 空白处单指 {id, x, y, cx, cy, moved}; moved=false 抬手即为点按
+let pinch = null;    // {d, scale, p}   p = 两指中点下的图片坐标
+const fingers = new Map();   // pointerId → 舞台坐标
+
+const stagePt = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+function twoFingers() {
+  const [a, b] = [...fingers.values()];
+  return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+}
+function startPinch() {
+  if (!sheetPanel.classList.contains('collapsed')) { setSheet(false); resize(); }   // 收起面板, 照片区更大
+  const { d, m } = twoFingers();
+  pan = null; pinch = { d, scale: viewScale, p: toImg(m.x, m.y) };
+  draw();
+}
+/* 第二根手指落下 = 要缩放: 撤回第一根手指刚做的选中/移动 (已经拖了一会儿的移动则保留) */
+function abortDrag(now) {
+  if (!drag) return;
+  if (drag.moved && now - drag.t > 350) { endDrag(); return; }
+  anns = JSON.parse(drag.before); sel = drag.prevSel; drag = null;
+  showSel(); draw();
+}
+
 cv.addEventListener('pointerdown', e => {
-  if (!img || (drag && !e.isPrimary)) return;
-  const rect = cv.getBoundingClientRect();
-  const p = toImg(e.clientX - rect.left, e.clientY - rect.top);
+  if (!img) return;
+  if (e.isPrimary) { endDrag(); fingers.clear(); pan = pinch = null; }   // 新的一次触摸
+  const q = stagePt(e), p = toImg(q.x, q.y);
+  fingers.set(e.pointerId, q);
   cv.setPointerCapture(e.pointerId);
+  if (fingers.size > 1) {
+    if (fingers.size === 2) { abortDrag(e.timeStamp); startPinch(); }
+    return;
+  }
+  const start = { id: e.pointerId, before: snap(), prevSel: sel, t: e.timeStamp };
   // 1) 旋转手柄
   if (sel >= 0 && anns[sel] && hitHandle(anns[sel], p)) {
     const a = anns[sel];
     // 以 tip(缺陷点)为轴心旋转: 尾部相对 tip 的角度 = ang + PI
-    drag = { mode: 'rotate', idx: sel, before: snap(),
+    drag = { ...start, mode: 'rotate', idx: sel,
              startAng: a.ang, startPtr: Math.atan2(p.y - a.y, p.x - a.x) };
     return;
   }
@@ -462,27 +523,42 @@ cv.addEventListener('pointerdown', e => {
   for (let i = anns.length - 1; i >= 0; i--) {
     if (hitAnn(anns[i], p)) {
       sel = i; showSel();
-      drag = { mode: 'move', idx: i, before: snap(), cx: e.clientX, cy: e.clientY, ax: anns[i].x, ay: anns[i].y };
+      drag = { ...start, mode: 'move', idx: i, cx: e.clientX, cy: e.clientY, ax: anns[i].x, ay: anns[i].y };
       draw(); return;
     }
   }
-  // 3) 空白处 + 已武装缺陷 → 放置新标注(tip=缺陷点)
-  if (armed >= 0) {
-    const w = img.naturalWidth, h = img.naturalHeight;
-    const px = Math.max(0, Math.min(w, p.x)), py = Math.max(0, Math.min(h, p.y));
-    const ang = autoAngle(armed, px, py);   // 保证整个箭头在图片内
-    const a = { def: armed, x: px, y: py, ang, s: 1 };
-    const before = snap();
-    anns.push(a); sel = anns.length - 1; setSheet(false); remember(before); showSel(); draw();
+  // 3) 空白处: 抬手时才决定是点按还是平移
+  pan = { id: e.pointerId, x: q.x, y: q.y, cx: view.cx, cy: view.cy, moved: false };
+});
+/* 空白处点按: 已武装缺陷 → 放置新标注(tip=缺陷点); 否则取消选中 */
+function tapAt(x, y) {
+  if (armed < 0) { deselect(); draw(); return; }
+  const p = toImg(x, y), w = img.naturalWidth, h = img.naturalHeight;
+  const px = Math.max(0, Math.min(w, p.x)), py = Math.max(0, Math.min(h, p.y));
+  const ang = autoAngle(armed, px, py);   // 保证整个箭头在图片内
+  const before = snap();
+  anns.push({ def: armed, x: px, y: py, ang, s: 1 }); sel = anns.length - 1;
+  setSheet(false); remember(before); showSel(); draw();
+}
+cv.addEventListener('pointermove', e => {
+  if (!img || !fingers.has(e.pointerId)) return;
+  const q = stagePt(e);
+  fingers.set(e.pointerId, q);
+  if (pinch) {
+    if (fingers.size < 2) return;
+    const { d, m } = twoFingers();
+    zoomTo(pinch.scale * d / pinch.d, pinch.p, m);
     return;
   }
-  // 4) 空白 → 取消选中
-  sel = -1; selBar.classList.add('hidden'); draw();
-});
-cv.addEventListener('pointermove', e => {
-  if (!drag || !img) return;
-  const rect = cv.getBoundingClientRect();
-  const p = toImg(e.clientX - rect.left, e.clientY - rect.top);
+  if (pan && pan.id === e.pointerId) {
+    const dx = q.x - pan.x, dy = q.y - pan.y;
+    if (!pan.moved && Math.hypot(dx, dy) < 12) return;
+    pan.moved = true;
+    if (view.scale) { view.cx = pan.cx - dx / viewScale; view.cy = pan.cy - dy / viewScale; fit(); redraw(); }
+    return;
+  }
+  if (!drag || drag.id !== e.pointerId) return;
+  const p = toImg(q.x, q.y);
   const a = anns[drag.idx];
   if (drag.mode === 'move') {   // 按屏幕位移计算, 舞台尺寸变化时不跳动
     const dx = e.clientX - drag.cx, dy = e.clientY - drag.cy;
@@ -491,18 +567,37 @@ cv.addEventListener('pointermove', e => {
     a.x = Math.max(0, Math.min(img.naturalWidth, drag.ax + dx / viewScale));
     a.y = Math.max(0, Math.min(img.naturalHeight, drag.ay + dy / viewScale));
   } else { // rotate: 以 tip 为轴心, 尾部角度跟随指针
+    drag.moved = true;
     const cur = Math.atan2(p.y - a.y, p.x - a.x);
     a.ang = drag.startAng + (cur - drag.startPtr);
   }
-  draw();
+  redraw();
 });
 function endDrag() {
   if (!drag) return;
   const { before } = drag; drag = null;
   setSheet(false); remember(before); draw();
 }
-cv.addEventListener('pointerup', endDrag);
-cv.addEventListener('pointercancel', endDrag);
+function lift(e) {
+  if (!fingers.delete(e.pointerId)) return;
+  if (pinch) {
+    if (fingers.size >= 2) { startPinch(); return; }
+    pinch = null;
+    const [rest] = fingers;          // 剩下的一指只能平移, 不会放置标注
+    if (rest) pan = { id: rest[0], x: rest[1].x, y: rest[1].y, cx: view.cx, cy: view.cy, moved: true };
+    else pan = null;
+    draw(); return;
+  }
+  if (pan && pan.id === e.pointerId) {
+    const { x, y, moved } = pan; pan = null;
+    if (!moved && e.type === 'pointerup') tapAt(x, y); else draw();
+    return;
+  }
+  if (drag && drag.id === e.pointerId) endDrag();
+}
+cv.addEventListener('pointerup', lift);
+cv.addEventListener('pointercancel', lift);
+stage.addEventListener('contextmenu', e => e.preventDefault());   // 长按瞄准时不弹菜单
 
 function showSel() {
   if (sel < 0 || !anns[sel]) { selBar.classList.add('hidden'); return; }
@@ -516,14 +611,14 @@ function placeSelBar() {
   let top = false;
   if (sel >= 0 && anns[sel] && !selBar.classList.contains('hidden')) {
     const a = anns[sel], c = centerCtx(a), { RC } = dims(a), h = handleOf(a);
-    const ys = arrowPoly(a).map(([x, y]) => toWorld(c, x, y).y)
-      .concat(a.y - RC, a.y + RC, h.y - h.r, h.y + h.r)
-      .map(y => viewOy + y * viewScale);
-    const y0 = Math.min(...ys), y1 = Math.max(...ys);
     const bar = selBar.offsetHeight + 14, H = stage.clientHeight;
-    const hiddenBelow = Math.max(0, y1 - Math.max(y0, H - bar));   // 放下方时被挡住的高度
-    const hiddenAbove = Math.max(0, Math.min(y1, bar) - y0);        // 放上方时被挡住的高度
-    top = hiddenBelow > hiddenAbove;
+    const onScreen = y => Math.max(0, Math.min(H, viewOy + y * viewScale));   // 放大后只算看得见的部分
+    const ys = arrowPoly(a).map(([x, y]) => toWorld(c, x, y).y)
+      .concat(a.y - RC, a.y + RC, h.y - h.r, h.y + h.r).map(onScreen);
+    const y0 = Math.min(...ys), y1 = Math.max(...ys), r0 = onScreen(a.y - RC), r1 = onScreen(a.y + RC);
+    const overlap = (u, v, from, to) => Math.max(0, Math.min(v, to) - Math.max(u, from));
+    const hidden = (from, to) => overlap(y0, y1, from, to) + 3 * overlap(r0, r1, from, to);   // 缺陷红圈优先露出
+    top = hidden(H - bar, H) > hidden(0, bar);
   }
   selBar.classList.toggle('top', top);
   placeHint.style.visibility = top ? 'hidden' : '';
