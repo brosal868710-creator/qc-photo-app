@@ -1,1 +1,58 @@
-# qc-photo-app
+# QC 不良照片标注 PWA
+
+手机端离线拍照标注工具：拍照 → 选择缺陷类型（ខ្មែរ + 中文）→ 点击照片放置
+「红色箭头标注 + 中文缺陷名」（样式同自动生成 PPT）→ 保存 PNG。
+
+## 使用方法（极简 3 步）
+
+1. **ថត/រើសរូប** — 打开后点红色按钮拍照（或从相册选图）
+2. **ជ្រើសប្រភេទកំហុស** — 点底部缺陷按钮（红色高亮 = 已武装），
+   然后**点照片上的问题位置**即可放置标注；可连续放多个
+3. **💾 រក្សាទុក** — 保存高清 PNG（自动分享或下载）
+
+## 标注操作
+
+| 操作 | 效果 |
+|---|---|
+| 点缺陷按钮 | 武装该缺陷，再点照片放置 |
+| 再点同一按钮 / ✔️ រួចរាល់ | 取消武装，进入编辑模式 |
+| 点已有标注 | 选中（黄色描边） |
+| 拖动标注 | 移动箭头整体（箭头尖端=缺陷点） |
+| 拖动黄色圆点 | 以缺陷点为轴心旋转箭头方向 |
+| 🗑️ លុប | 删除选中标注 |
+
+## 部署（GitHub + Netlify）
+
+```bash
+cd "photo app"
+git init
+git add .
+git commit -m "QC photo annotation PWA"
+git branch -M main
+git remote add origin https://github.com/<你的账号>/qc-photo-app.git
+git push -u origin main
+```
+
+然后到 <https://app.netlify.com> → **Add new site → Import an existing project** →
+选 GitHub 仓库 → Build command 留空、Publish directory 填 `.` → Deploy。
+
+得到 `https://xxx.netlify.app` 链接后：
+
+- **手机安装**：用浏览器打开链接 → 菜单 → 「添加到主屏幕 / 安装应用」
+- **离线**：首次打开后 Service Worker 会缓存全部资源，之后**无网络也能用**
+
+## 本地预览
+
+```bash
+cd "photo app"
+python -m http.server 8000
+# 浏览器打开 http://localhost:8000
+```
+
+（直接双击 index.html 也能用，但 Service Worker/相机需要 http 环境）
+
+## 文件说明
+
+- `index.html` / `styles.css` / `app.js` — 应用本体
+- `manifest.webmanifest` + `sw.js` + `icons/` — PWA 离线安装
+- 缺陷列表在 `app.js` 顶部 `DEFECTS`（ខ្មែរ 显示名 + 中文图上文字），可随时增删

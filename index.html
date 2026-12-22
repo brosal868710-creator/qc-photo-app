@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1F3864">
+<title>QC 不良照片标注</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="logo">🔍 QC 不良照片标注</div>
+  <div class="hdr-btns">
+    <button id="btnPhoto" class="hbtn primary">📷 ថត/រើសរូប</button>
+    <button id="btnSave" class="hbtn" disabled>💾 រក្សាទុក</button>
+    <button id="btnClear" class="hbtn" disabled>🗑️ លុប</button>
+  </div>
+</header>
+
+<main>
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="emptyHint" class="empty-hint">
+      <div class="big">📷</div>
+      <div>ចុច «ថត/រើសរូប» ដើម្បីចាប់ផ្តើម</div>
+      <div class="sub">បន្ទាប់មកជ្រើសប្រភេទកំហុស ហើយចុចលើទីតាំងបញ្ហាក្នុងរូប</div>
+    </div>
+    <div id="placeHint" class="place-hint hidden"></div>
+  </div>
+
+  <div id="selBar" class="sel-bar hidden">
+    <span id="selName" class="sel-name"></span>
+    <button id="btnZoomOut" class="mini">🔍－</button>
+    <button id="btnZoomIn" class="mini">🔍＋</button>
+    <button id="btnRot" class="mini">🔄 បង្វិល</button>
+    <button id="btnDel" class="mini danger">🗑️ លុប</button>
+    <button id="btnDone" class="mini">✔️ រួចរាល់</button>
+  </div>
+
+  <div id="defectPanel" class="defect-panel">
+    <div class="panel-title">ជ្រើសប្រភេទកំហុស <span class="cn">(選擇缺陷類型)</span></div>
+    <div id="defectGrid" class="defect-grid"></div>
+  </div>
+</main>
+
+<input type="file" id="fileInput" accept="image/*" capture="environment" hidden>
+<input type="file" id="fileInputAny" accept="image/*" hidden>
+
+<script src="app.js"></script>
+</body>
+</html>
