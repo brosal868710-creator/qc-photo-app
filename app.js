@@ -51,20 +51,46 @@ const grid = $('defectGrid');
 DEFECTS.forEach((d, i) => {
   const b = document.createElement('button');
   b.className = 'defect-btn';
+  b.dataset.search = (d.km + ' ' + d.cn).toLowerCase();
   b.innerHTML = `<span class="km">${d.km}</span><span class="cn">${d.cn}</span>`;
   b.onclick = () => arm(i);
   grid.appendChild(b);
 });
 const btns = [...grid.children];
 
+/* ===== Bottom sheet + ស្វែងរកកំហុស + ចំនួនសញ្ញា ===== */
+const sheetPanel = $('defectPanel'), sheetHandle = $('sheetHandle');
+const armedNameEl = $('armedName'), markerCountEl = $('markerCount');
+const defectSearch = $('defectSearch'), noDefectEl = $('noDefect');
+function setSheet(open) {
+  if (!sheetPanel || !sheetHandle) return;
+  sheetPanel.classList.toggle('collapsed', !open);
+  sheetHandle.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+function updateArmedLabel() {
+  if (!armedNameEl) return;
+  armedNameEl.textContent = armed >= 0 ? DEFECTS[armed].cn + ' · ' + DEFECTS[armed].km : 'មិនទាន់ជ្រើស';
+  armedNameEl.classList.toggle('on', armed >= 0);
+}
+function applyFilter() {
+  const q = defectSearch ? defectSearch.value.trim().toLowerCase() : '';
+  let visible = 0;
+  btns.forEach(b => { const show = !q || (b.dataset.search || '').includes(q); b.style.display = show ? '' : 'none'; if (show) visible++; });
+  if (noDefectEl) noDefectEl.classList.toggle('hidden', visible > 0);
+}
+if (sheetHandle) sheetHandle.onclick = () => setSheet(sheetPanel.classList.contains('collapsed'));
+if (defectSearch) defectSearch.addEventListener('input', applyFilter);
+
 function arm(i) {
   armed = (armed === i) ? -1 : i;   // 再点一次取消
   sel = -1;
   btns.forEach((b, j) => b.classList.toggle('armed', j === armed));
   selBar.classList.add('hidden');
+  updateArmedLabel();
   if (armed >= 0 && img) {
     placeHint.textContent = `点选照片上的问题位置 → 放置「${DEFECTS[armed].cn}」`;
     placeHint.classList.remove('hidden');
+    setSheet(false);   // បិទបញ្ជីកំហុស ដើម្បីឱ្យផ្ទាំងរូបធំងាយចុចដាក់សញ្ញា
   } else {
     placeHint.classList.add('hidden');
   }
@@ -82,6 +108,9 @@ function loadFile(f) {
     placeHint.classList.add('hidden'); selBar.classList.add('hidden');
     emptyHint.classList.add('hidden');
     $('btnSave').disabled = $('btnClear').disabled = false;
+    updateArmedLabel();
+    if (defectSearch) { defectSearch.value = ''; applyFilter(); }
+    setSheet(true);   // បើកបញ្ជីកំហុសឱ្យជ្រើសភ្លាមៗក្រោយផ្ទុករូប
     resize(); draw();
     URL.revokeObjectURL(url);
   };
@@ -89,6 +118,9 @@ function loadFile(f) {
 }
 $('btnPhoto').onclick = () => fileInput.click();           // 后置相机优先
 $('btnGallery').onclick = () => fileAny.click();           // 从相册选图
+const _bpe = $('btnPhotoEmpty'), _bge = $('btnGalleryEmpty');   // ប៊ូតុងធំក្នុង empty state
+if (_bpe) _bpe.onclick = () => fileInput.click();
+if (_bge) _bge.onclick = () => fileAny.click();
 fileInput.onchange = e => { loadFile(e.target.files[0]); e.target.value=''; };
 fileAny.onchange = e => { loadFile(e.target.files[0]); e.target.value=''; };
 
@@ -107,7 +139,7 @@ $('btnRot').onclick = () => {   // 每按一次顺时针转 45°
   anns[sel].ang += Math.PI / 4;
   draw();
 };
-$('btnDone').onclick = () => { armed = -1; btns.forEach(b=>b.classList.remove('armed')); placeHint.classList.add('hidden'); draw(); };
+$('btnDone').onclick = () => { armed = -1; btns.forEach(b=>b.classList.remove('armed')); placeHint.classList.add('hidden'); updateArmedLabel(); setSheet(true); draw(); };
 
 /* ================= 视图变换 ================= */
 function resize() {
@@ -183,6 +215,7 @@ function pointInPoly(p, poly) {
 /* ================= 绘制 ================= */
 function draw() {
   const r = stage.getBoundingClientRect();
+  if (markerCountEl) markerCountEl.textContent = anns.length + ' សញ្ញា';
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, r.width, r.height);
   if (!img) return;
