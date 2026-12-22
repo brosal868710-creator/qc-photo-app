@@ -462,11 +462,11 @@ function toLocal(a, p) {
   return { x: dx * ca - dy * sa, y: dx * sa + dy * ca };
 }
 function hitAnn(a, p) {
-  const { HW, AL, RC } = dims(a);
-  const tol = 22 / viewScale;                       // 触摸容差 = 屏幕 22px
+  const { HW, AL, RC, fs } = dims(a);
+  const tol = 22 / viewScale, edge = fs * 0.25;     // 触摸容差 = 屏幕 22px; edge = 箭头白边
   if (Math.hypot(p.x - a.x, p.y - a.y) < Math.max(RC * 1.3, tol)) return true;
   const lp = toLocal(a, p);
-  return Math.abs(lp.x) <= Math.max(HW / 2, tol) && Math.abs(lp.y) <= AL / 2 + tol / 2;
+  return Math.abs(lp.x) <= Math.max(HW / 2 + edge, tol) && Math.abs(lp.y) <= AL / 2 + Math.max(tol / 2, edge);
 }
 function hitHandle(a, p) {
   const h = handleOf(a);
@@ -492,10 +492,9 @@ function startPinch() {
   pan = null; pinch = { d, scale: viewScale, p: toImg(m.x, m.y) };
   draw();
 }
-/* 第二根手指落下 = 要缩放: 撤回第一根手指刚做的选中/移动 (已经拖了一会儿的移动则保留) */
-function abortDrag(now) {
+/* 第二根手指紧接着落下 = 要缩放: 撤回第一根手指刚做的选中/移动 */
+function abortDrag() {
   if (!drag) return;
-  if (drag.moved && now - drag.t > 350) { endDrag(); return; }
   anns = JSON.parse(drag.before); sel = drag.prevSel; drag = null;
   showSel(); draw();
 }
@@ -507,7 +506,9 @@ cv.addEventListener('pointerdown', e => {
   fingers.set(e.pointerId, q);
   cv.setPointerCapture(e.pointerId);
   if (fingers.size > 1) {
-    if (fingers.size === 2) { abortDrag(e.timeStamp); startPinch(); }
+    // 已经在拖动箭头时多出来的触摸(手掌/握持)忽略; 刚按下就来第二指 = 缩放
+    if (drag && drag.moved && e.timeStamp - drag.t > 350) { fingers.delete(e.pointerId); return; }
+    if (fingers.size === 2) { abortDrag(); startPinch(); }
     return;
   }
   const start = { id: e.pointerId, before: snap(), prevSel: sel, t: e.timeStamp };
@@ -522,7 +523,8 @@ cv.addEventListener('pointerdown', e => {
   // 2) 命中已有标注 → 拖动
   for (let i = anns.length - 1; i >= 0; i--) {
     if (hitAnn(anns[i], p)) {
-      sel = i; showSel();
+      sel = i;
+      if (sheetPanel.classList.contains('collapsed')) showSel(); else selBar.classList.add('hidden');
       drag = { ...start, mode: 'move', idx: i, cx: e.clientX, cy: e.clientY, ax: anns[i].x, ay: anns[i].y };
       draw(); return;
     }
@@ -575,8 +577,13 @@ cv.addEventListener('pointermove', e => {
 });
 function endDrag() {
   if (!drag) return;
-  const { before } = drag; drag = null;
-  setSheet(false); remember(before); draw();
+  const { before, moved } = drag; drag = null;
+  remember(before);
+  if (!sheetPanel.classList.contains('collapsed')) {   // 缺陷面板开着
+    if (moved) deselect();                  // 拖动: 版面保持原样, 照片不跳
+    else { setSheet(false); showSel(); }    // 点按: 收起面板进入编辑
+  }
+  draw();
 }
 function lift(e) {
   if (!fingers.delete(e.pointerId)) return;
