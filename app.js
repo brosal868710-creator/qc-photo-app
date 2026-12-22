@@ -116,7 +116,7 @@ function resize() {
   cv.height = Math.round(r.height * dpr);
   if (img) fit();
 }
-window.addEventListener('resize', resize);
+new ResizeObserver(() => { resize(); draw(); }).observe(stage);   // 画布跟随舞台尺寸(选中栏出现/旋转屏幕)
 
 function fit() {
   const r = stage.getBoundingClientRect();
@@ -315,7 +315,7 @@ cv.addEventListener('pointerdown', e => {
   for (let i = anns.length - 1; i >= 0; i--) {
     if (hitAnn(anns[i], p)) {
       sel = i; showSel();
-      drag = { mode: 'move', idx: i, sx: p.x, sy: p.y, ax: anns[i].x, ay: anns[i].y };
+      drag = { mode: 'move', idx: i, cx: e.clientX, cy: e.clientY, ax: anns[i].x, ay: anns[i].y };
       draw(); return;
     }
   }
@@ -337,9 +337,9 @@ cv.addEventListener('pointermove', e => {
   const rect = cv.getBoundingClientRect();
   const p = toImg(e.clientX - rect.left, e.clientY - rect.top);
   const a = anns[drag.idx];
-  if (drag.mode === 'move') {
-    a.x = Math.max(0, Math.min(img.naturalWidth, drag.ax + (p.x - drag.sx)));
-    a.y = Math.max(0, Math.min(img.naturalHeight, drag.ay + (p.y - drag.sy)));
+  if (drag.mode === 'move') {   // 按屏幕位移计算, 舞台尺寸变化时不跳动
+    a.x = Math.max(0, Math.min(img.naturalWidth, drag.ax + (e.clientX - drag.cx) / viewScale));
+    a.y = Math.max(0, Math.min(img.naturalHeight, drag.ay + (e.clientY - drag.cy) / viewScale));
   } else { // rotate: 以 tip 为轴心, 尾部角度跟随指针
     const cur = Math.atan2(p.y - a.y, p.x - a.x);
     a.ang = drag.startAng + (cur - drag.startPtr);
