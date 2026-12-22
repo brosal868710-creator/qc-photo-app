@@ -88,6 +88,7 @@ function loadFile(f) {
   im.src = url;
 }
 $('btnPhoto').onclick = () => fileInput.click();           // 后置相机优先
+$('btnGallery').onclick = () => fileAny.click();           // 从相册选图
 fileInput.onchange = e => { loadFile(e.target.files[0]); e.target.value=''; };
 fileAny.onchange = e => { loadFile(e.target.files[0]); e.target.value=''; };
 
