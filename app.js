@@ -1,5 +1,5 @@
 /* QC 不良照片标注 PWA — ថតរូប → ជ្រើសកំហុស → ចុចដាក់ព្រួញ+អក្សរចិន → រក្សាទុក
-   រចនាសញ្ញាដូច PPT ដើម: ប្រអប់ព្រួញក្រហម (block arrow) + អក្សរចិនសទិន្នពណ៌លើ */
+   រចនាសញ្ញា: ប្រអប់ព្រួញក្រហម (block arrow) + អក្សរចិនពណ៌ស + ស្លាកអក្សរខ្មែរតូចក្បែរព្រួញ */
 'use strict';
 
 /* ================= 数据: 3 个组的不良 (ខ្មែរ = ជម្រើស UI, 中文 = លើរូប) ================= */
@@ -398,8 +398,9 @@ function dims(a) {
   const HW = W + fs * 1.45;                         // 箭头宽
   const HL = fs * 1.55;                             // 箭头长
   const SL = Math.max(fs * 3, textLen + fs * 0.8);  // 箭杆长
-  const RC = fs * 1.15;                             // 缺陷红圈半径
-  return { fs, lines, chars, upright, W, HW, HL, SL, AL: HL + SL, RC };
+  const TIP = fs * 0.4;                             // 箭尖与缺陷点的小空隙 (不盖住针眼)
+  const KEEP = fs * 0.9;                            // 缺陷点周围尽量不被遮挡
+  return { fs, lines, chars, upright, W, HW, HL, SL, AL: HL + SL, TIP, KEEP };
 }
 /* 局部(箭头朝上,中心原点) → 世界 */
 function toWorld(c, lx, ly) {
@@ -407,8 +408,8 @@ function toWorld(c, lx, ly) {
   return { x: c.x + lx * ca - ly * sa, y: c.y + lx * sa + ly * ca };
 }
 function centerCtx(a) {
-  const { AL, RC, fs } = dims(a);
-  const d = RC + fs * 0.35 + AL / 2;                // tip 停在红圈外, 不盖住缺陷
+  const { AL, TIP } = dims(a);
+  const d = TIP + AL / 2;
   return { x: a.x - Math.cos(a.ang) * d, y: a.y - Math.sin(a.ang) * d, rotA: a.ang + Math.PI / 2 };
 }
 function arrowPoly(a) {
@@ -461,7 +462,7 @@ function draw() {
   ctx.textAlign = 'left';
   // 标注
   ctx.setTransform(dpr * viewScale, 0, 0, dpr * viewScale, dpr * viewOx, dpr * viewOy);
-  anns.forEach((a, i) => drawAnn(ctx, a, i === sel));
+  drawMarks(ctx, anns, sel);
   if (!drag && !pinch && !(pan && pan.moved)) placeSelBar();   // 手势进行中工具栏不跳动
   // "整张照片"按钮: 放大时显示, 不被下方工具栏挡住
   const fitBtn = $('btnFit');
@@ -469,23 +470,24 @@ function draw() {
   fitBtn.style.bottom = !selBar.classList.contains('hidden') && !selBar.classList.contains('top') ? selBar.offsetHeight + 20 + 'px' : '';
 }
 
+/* 阴影以画布像素为单位 → 乘当前缩放, 使屏幕预览与保存的图片一致.
+   手势进行中屏幕上不画阴影 (放大时阴影很耗性能, 会卡顿) */
+function addShadow(c, fs) {
+  if (c === ctx && (pinch || (drag && drag.moved) || (pan && pan.moved))) return;
+  const t = c.getTransform(), k = Math.hypot(t.a, t.b);
+  c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = fs * 0.3 * k; c.shadowOffsetY = fs * 0.1 * k;
+}
+/* 先画全部箭头, 再画高棉文标签, 最后画旋转手柄 (屏幕和保存的图片用同一套) */
+function drawMarks(c, list, iSel) {
+  list.forEach((a, i) => drawAnn(c, a, i === iSel));
+  captions(list).forEach((r, i) => drawCaption(c, r, i === iSel));
+  if (list[iSel]) drawHandle(c, list[iSel]);
+}
+
 function drawAnn(c, a, isSel) {
-  const { fs, lines, chars, upright, HL, SL, AL, RC } = dims(a);
+  const { fs, lines, chars, upright, HL, SL, AL } = dims(a);
   const cc = centerCtx(a);
   const edge = isSel ? SEL_Y : WHITE;
-  // 阴影以画布像素为单位 → 乘当前缩放, 使屏幕预览与保存的图片一致
-  const t = c.getTransform(), k = Math.hypot(t.a, t.b);
-  // 手势进行中屏幕上不画阴影 (放大时阴影很耗性能, 会卡顿)
-  const moving = c === ctx && (pinch || (drag && drag.moved) || (pan && pan.moved));
-  const shadow = () => { if (moving) return; c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = fs * 0.3 * k; c.shadowOffsetY = fs * 0.1 * k; };
-
-  // —— 缺陷红圈 (中心不打点, 避免盖住针眼等小缺陷) ——
-  c.save(); shadow();
-  c.strokeStyle = edge; c.lineWidth = fs * 0.38;
-  c.beginPath(); c.arc(a.x, a.y, RC, 0, Math.PI * 2); c.stroke();
-  c.restore();
-  c.strokeStyle = RED; c.lineWidth = fs * 0.18;
-  c.beginPath(); c.arc(a.x, a.y, RC, 0, Math.PI * 2); c.stroke();
 
   // —— 箭头: 圆角 + 白边 + 阴影 ——
   c.save();
@@ -493,7 +495,7 @@ function drawAnn(c, a, isSel) {
   roundPath(c, arrowPoly(a), [.12, .08, .12, .45, .45, .12, .08].map(r => r * fs));
   c.lineJoin = 'round';
   c.strokeStyle = edge; c.lineWidth = fs * (isSel ? 0.42 : 0.28);
-  c.save(); shadow(); c.stroke(); c.restore();
+  c.save(); addShadow(c, fs); c.stroke(); c.restore();
   c.fillStyle = RED; c.fill();
   c.restore();
 
@@ -520,8 +522,89 @@ function drawAnn(c, a, isSel) {
     lines.forEach((line, k) => c.fillText(line, 0, (k - (lines.length - 1) / 2) * fs * 1.2));
   }
   c.restore();
+}
 
-  if (isSel) drawHandle(c, a);
+/* ================= 高棉文小标签: 紧贴箭杆, 让高棉工人一看就懂 ================= */
+const KM_FONT = '"Noto Sans Khmer","Khmer OS","Khmer Sangam MN",sans-serif';
+const kmCache = new Map();
+/* 高棉文词与词之间没有空格 → 用 Intl.Segmenter 按词换行. 结果按字号 100 计算, 用时按比例缩放 */
+function kmText(text, MAX) {                          // MAX = 每行最宽 (字号 100 下的像素)
+  const key = MAX + text;
+  if (kmCache.has(key)) return kmCache.get(key);
+  measureCtx.font = `700 100px ${KM_FONT}`;
+  const width = t => measureCtx.measureText(t.trim()).width;
+  const words = typeof Intl.Segmenter === 'function'
+    ? [...new Intl.Segmenter('km', { granularity: 'word' }).segment(text)].map(x => x.segment) : [text];
+  const wrap = max => words.reduce((out, w) => {
+    const last = out[out.length - 1];
+    if (w !== '/' && last.trim() && width(last + w) > max) out.push(w); else out[out.length - 1] = last + w;
+    return out;
+  }, ['']).map(t => t.trim()).filter(Boolean);
+  const total = width(text), n = Math.ceil(total / MAX);
+  let lines = wrap(Math.min(MAX, total / n + 120));                    // 尽量让各行长短接近
+  if (lines.length > n) lines = wrap(MAX);
+  const result = { lines, w: Math.max(...lines.map(width)) };
+  kmCache.set(key, result);
+  return result;
+}
+/* 给每个标注定标签位置: 紧贴箭杆 (右/下优先, 可沿箭杆滑动) → 箭尾 → 实在没地方才放到缺陷点另一边.
+   不出照片, 尽量不盖住任何箭头、缺陷点、日期和前面的标签. 返回图片坐标的矩形 */
+function captions(list) {
+  if (!list.length) return [];
+  const IW = img.naturalWidth, IH = img.naturalHeight;
+  const arrows = list.map(a => { const c = centerCtx(a); return arrowPoly(a).map(([x, y]) => toWorld(c, x, y)); });
+  const points = list.map(a => ({ x: a.x, y: a.y, r: dims(a).KEEP }));
+  const dateF = Math.max(22, IW * 0.012);
+  const rects = [{ x0: IW - 24 - dateF * 6, y0: IH - 22 - dateF, x1: IW, y1: IH }];      // 右下角日期
+  const inPoly = (x, y, p) => p.reduce((odd, u, i) => {
+    const v = p[(i + 1) % p.length];
+    return (u.y > y) !== (v.y > y) && x < u.x + (v.x - u.x) * (y - u.y) / (v.y - u.y) ? !odd : odd;
+  }, false);
+  const covered = (x0, y0, w, h) => {
+    let bad = 0;
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 4; j++) {
+      const x = x0 + w * i / 8, y = y0 + h * j / 4;
+      if (arrows.some(p => inPoly(x, y, p))) bad++;
+      if (points.some(p => Math.hypot(x - p.x, y - p.y) < p.r)) bad += 3;
+      if (rects.some(r => x > r.x0 && x < r.x1 && y > r.y0 && y < r.y1)) bad += 2;
+    }
+    return bad;
+  };
+  return list.map(a => {
+    const { fs, W, HL, AL, TIP } = dims(a), c = centerCtx(a);
+    const f = fs * 0.62, lh = f * 1.6, padX = f * 0.45, padY = f * 0.1, m = fs * 0.1;
+    const tx = Math.cos(a.ang), ty = Math.sin(a.ang);                  // 中心 → 箭尖
+    let nx = -ty, ny = tx; if (nx + ny < -1e-6) { nx = -nx; ny = -ny; }  // 箭杆的垂直方向: 优先右/下
+    const at = (t, n) => [c.x + tx * t + nx * n, c.y + ty * t + ny * n];
+    let best = null;
+    for (const max of [1000, 500]) {            // 先用正常宽度; 挤不下再换成窄的多行
+      const { lines, w: textW } = kmText(DEFECTS[a.def].km, max);
+      const w = textW * f / 100 + padX * 2, h = lines.length * lh + padY * 2;
+      const along = (Math.abs(tx) * w + Math.abs(ty) * h) / 2, across = (Math.abs(nx) * w + Math.abs(ny) * h) / 2;
+      const neck = -AL / 2 + HL + along, off = W / 2 + fs * 0.25 + across;
+      const slots = [Math.max(HL / 2, neck), AL / 2 - along, neck];     // 沿箭杆: 中间 → 靠尾 → 靠箭头
+      const spots = slots.flatMap(d => [at(-d, off), at(-d, -off)]);
+      spots.push(at(-(AL / 2 + fs * 0.25 + along), 0), at(AL / 2 + TIP + fs + along, 0));
+      for (const [k, [px, py]] of spots.entries()) {
+        const x0 = Math.max(m, Math.min(IW - w - m, px - w / 2)), y0 = Math.max(m, Math.min(IH - h - m, py - h / 2));
+        const bad = covered(x0, y0, w, h) + (k === spots.length - 1 ? 10 : 0);   // 离箭头远的位置尽量不用
+        if (!best || bad < best.bad) best = { x0, y0, x1: x0 + w, y1: y0 + h, lines, f, lh, padY, bad };
+        if (!bad) break;
+      }
+      if (!best.bad) break;
+    }
+    rects.push(best);
+    return best;
+  });
+}
+function drawCaption(c, r, isSel) {
+  c.save();
+  roundPath(c, [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]], Array(4).fill(r.f * 0.35));
+  c.save(); addShadow(c, r.f / 0.62); c.fillStyle = WHITE; c.fill(); c.restore();
+  c.strokeStyle = isSel ? SEL_Y : RED; c.lineWidth = r.f * (isSel ? 0.22 : 0.13); c.stroke();
+  c.font = `700 ${r.f}px ${KM_FONT}`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = NAVY;
+  r.lines.forEach((line, i) => c.fillText(line, (r.x0 + r.x1) / 2, r.y0 + r.padY + i * r.lh + r.f * 1.08));
+  c.restore();
 }
 
 /* —— 选中: 尾部旋转手柄 (屏幕上至少约 13px 半径) —— */
@@ -552,11 +635,20 @@ function toLocal(a, p) {
   return { x: dx * ca - dy * sa, y: dx * sa + dy * ca };
 }
 function hitAnn(a, p) {
-  const { HW, AL, RC, fs } = dims(a);
+  const { HW, AL, fs } = dims(a);
   const tol = 22 / viewScale, edge = fs * 0.25;     // 触摸容差 = 屏幕 22px; edge = 箭头白边
-  if (Math.hypot(p.x - a.x, p.y - a.y) < Math.max(RC * 1.3, tol)) return true;
+  if (Math.hypot(p.x - a.x, p.y - a.y) < Math.max(fs * 0.6, tol)) return true;
   const lp = toLocal(a, p);
   return Math.abs(lp.x) <= Math.max(HW / 2 + edge, tol) && Math.abs(lp.y) <= AL / 2 + Math.max(tol / 2, edge);
+}
+/* 点中了哪个标注: 标签画在最上层 → 先查标签, 再查箭头; -1 = 空白处 */
+function hitIndex(p) {
+  const t = 6 / viewScale, caps = captions(anns);
+  for (let i = anns.length - 1; i >= 0; i--) {
+    const r = caps[i]; if (p.x > r.x0 - t && p.x < r.x1 + t && p.y > r.y0 - t && p.y < r.y1 + t) return i;
+  }
+  for (let i = anns.length - 1; i >= 0; i--) if (hitAnn(anns[i], p)) return i;
+  return -1;
 }
 function hitHandle(a, p) {
   const h = handleOf(a);
@@ -611,13 +703,12 @@ cv.addEventListener('pointerdown', e => {
     return;
   }
   // 2) 命中已有标注 → 拖动
-  for (let i = anns.length - 1; i >= 0; i--) {
-    if (hitAnn(anns[i], p)) {
-      sel = i;
-      if (sheetPanel.classList.contains('collapsed')) showSel(); else selBar.classList.add('hidden');
-      drag = { ...start, mode: 'move', idx: i, cx: e.clientX, cy: e.clientY, ax: anns[i].x, ay: anns[i].y };
-      draw(); return;
-    }
+  const i = hitIndex(p);
+  if (i >= 0) {
+    sel = i;
+    if (sheetPanel.classList.contains('collapsed')) showSel(); else selBar.classList.add('hidden');
+    drag = { ...start, mode: 'move', idx: i, cx: e.clientX, cy: e.clientY, ax: anns[i].x, ay: anns[i].y };
+    draw(); return;
   }
   // 3) 空白处: 抬手时才决定是点按还是平移
   pan = { id: e.pointerId, x: q.x, y: q.y, cx: view.cx, cy: view.cy, moved: false };
@@ -707,14 +798,14 @@ function showSel() {
 function placeSelBar() {
   let top = false;
   if (sel >= 0 && anns[sel] && !selBar.classList.contains('hidden')) {
-    const a = anns[sel], c = centerCtx(a), { RC } = dims(a), h = handleOf(a);
+    const a = anns[sel], c = centerCtx(a), { KEEP } = dims(a), h = handleOf(a), cap = captions(anns)[sel];
     const bar = selBar.offsetHeight + 14, H = stage.clientHeight;
     const onScreen = y => Math.max(0, Math.min(H, viewOy + y * viewScale));   // 放大后只算看得见的部分
     const ys = arrowPoly(a).map(([x, y]) => toWorld(c, x, y).y)
-      .concat(a.y - RC, a.y + RC, h.y - h.r, h.y + h.r).map(onScreen);
-    const y0 = Math.min(...ys), y1 = Math.max(...ys), r0 = onScreen(a.y - RC), r1 = onScreen(a.y + RC);
+      .concat(a.y - KEEP, a.y + KEEP, cap.y0, cap.y1, h.y - h.r, h.y + h.r).map(onScreen);
+    const y0 = Math.min(...ys), y1 = Math.max(...ys), r0 = onScreen(a.y - KEEP), r1 = onScreen(a.y + KEEP);
     const overlap = (u, v, from, to) => Math.max(0, Math.min(v, to) - Math.max(u, from));
-    const hidden = (from, to) => overlap(y0, y1, from, to) + 3 * overlap(r0, r1, from, to);   // 缺陷红圈优先露出
+    const hidden = (from, to) => overlap(y0, y1, from, to) + 3 * overlap(r0, r1, from, to);   // 缺陷点优先露出
     top = hidden(H - bar, H) > hidden(0, bar);
   }
   selBar.classList.toggle('top', top);
@@ -754,7 +845,7 @@ $('btnSave').onclick = async () => {
     octx.fillStyle = '#fff'; octx.fillRect(0, 0, out.width, out.height);   // JPG 没有透明色
     octx.drawImage(img, 0, 0);
     // 原图坐标直接绘制(不导出选中态)
-    anns.forEach(a => drawAnn(octx, a, false));
+    drawMarks(octx, anns, -1);
     // 日期角标 = 照片日期
     const W = out.width, H = out.height, d = new Date(photoTime), ds = ymd(d);
     octx.font = `700 ${Math.max(22, W*0.012)}px sans-serif`;
