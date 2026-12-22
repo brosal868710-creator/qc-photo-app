@@ -37,8 +37,8 @@ let sel = -1;              // 选中的标注 index
 let viewScale = 1, viewOx = 0, viewOy = 0;
 let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-const RED = '#FF0000', NAVY = '#1A2233', WHITE = '#FFFFFF', SEL_Y = '#FFD24D';
-const FONT = '"Microsoft YaHei","Noto Sans SC","PingFang SC",sans-serif';
+const RED = '#E0101A', NAVY = '#1A2233', WHITE = '#FFFFFF', SEL_Y = '#FFD24D';
+const FONT = '"PingFang SC","Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif';
 
 /* ================= DOM ================= */
 const $ = id => document.getElementById(id);
@@ -158,30 +158,23 @@ function fit() {
 }
 function toImg(sx, sy) { return { x: (sx - viewOx) / viewScale, y: (sy - viewOy) / viewScale }; }
 
-/* ================= 箭头几何(仿 PPT block arrow) =================
-   坐标系: 局部原点在箭头中心, 箭头朝上(tip 在上).
-   世界: tip 点 = (x,y) = 缺陷位置; 中心 C = tip - dir*(AL/2);
-   dir = (cos ang, sin ang) 为 tip 方向(中心→tip).                                    */
+/* ================= 箭头几何与样式 =================
+   局部坐标: 原点在箭头中心, 箭头朝上(tip 朝 -Y).  世界: (a.x, a.y)=缺陷点, ang=中心→tip 方向.
+   所有尺寸由字号 fs 推导 → 字与箭头比例固定; 缺陷名越长箭杆越长, 字号不缩小.          */
+const measureCtx = document.createElement('canvas').getContext('2d');
 function dims(a) {
-  const m = Math.min(img.naturalWidth, img.naturalHeight);
-  const s = a.s || 1;
-  const AW = m * 0.15 * s;          // 箭头宽度
-  const AL = m * 0.36 * s;          // 箭头长度
-  const RC = m * 0.075 * s;         // 缺陷点红圈半径
-  const head = AL * 0.36;           // 箭头三角部分
-  const shaft = AL - head;
+  const fs = Math.min(img.naturalWidth, img.naturalHeight) * 0.052 * (a.s || 1);
   const cn = DEFECTS[a.def].cn;
-  const n = Math.max(1, [...cn].length);
-  // 字号: 沿箭杆竖排, 尽量占满箭杆(仿 PPT dim*72*0.82/n) 并放大保证清晰
-  let fs = shaft * 0.92 / n;
-  fs = Math.max(m * 0.022, Math.min(m * 0.060, fs)) * s;
-  return { AW, AL, RC, head, shaft, fs };
-}
-function centerOf(a) {
-  const { AL, RC } = dims(a);
-  const ux = Math.cos(a.ang), uy = Math.sin(a.ang);
-  // tip 停在红圈边缘: tipPt = P - dir*RC; 中心 = tipPt - dir*AL/2
-  return { x: a.x - ux * (RC + AL / 2), y: a.y - uy * (RC + AL / 2), ux, uy };
+  // 接近竖直(±25°) → 逐字竖排; 其他角度 → 整行沿箭杆排
+  const upright = Math.abs(Math.cos(a.ang)) < 0.42;
+  measureCtx.font = `700 ${fs}px ${FONT}`;
+  const textLen = upright ? [...cn].length * fs * 1.08 : measureCtx.measureText(cn).width;
+  const W = fs * 1.7;                               // 箭杆宽
+  const HW = fs * 3.15;                             // 箭头宽
+  const HL = fs * 1.55;                             // 箭头长
+  const SL = Math.max(fs * 3, textLen + fs * 0.8);  // 箭杆长
+  const RC = fs * 1.15;                             // 缺陷红圈半径
+  return { fs, cn, upright, W, HW, HL, SL, AL: HL + SL, RC };
 }
 /* 局部(箭头朝上,中心原点) → 世界 */
 function toWorld(c, lx, ly) {
@@ -189,27 +182,38 @@ function toWorld(c, lx, ly) {
   return { x: c.x + lx * ca - ly * sa, y: c.y + lx * sa + ly * ca };
 }
 function centerCtx(a) {
-  const c = centerOf(a);
-  // 局部 -Y(朝上) 旋转到 dir 方向: rotA = ang + PI/2
-  c.rotA = a.ang + Math.PI / 2;
-  return c;
+  const { AL, RC, fs } = dims(a);
+  const d = RC + fs * 0.35 + AL / 2;                // tip 停在红圈外, 不盖住缺陷
+  return { x: a.x - Math.cos(a.ang) * d, y: a.y - Math.sin(a.ang) * d, rotA: a.ang + Math.PI / 2 };
 }
 function arrowPoly(a) {
-  const { AW, AL, head } = dims(a);
-  const hy = -AL / 2 + head;        // 头底 y
-  const ty = AL / 2;                // 尾 y
-  return [
-    [0, -AL / 2],                   // tip
-    [-AW / 2, hy], [ -AW / 2, ty], [AW / 2, ty], [AW / 2, hy],
-  ];
+  const { W, HW, HL, AL } = dims(a);
+  const top = -AL / 2, neck = top + HL, end = AL / 2;
+  return [[0, top], [-HW / 2, neck], [-W / 2, neck], [-W / 2, end], [W / 2, end], [W / 2, neck], [HW / 2, neck]];
 }
-function pointInPoly(p, poly) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
-    if (((yi > p.y) !== (yj > p.y)) && (p.x < (xj - xi) * (p.y - yi) / (yj - yi) + xi)) inside = !inside;
+/* 圆角多边形 */
+function roundPath(c, pts, radii) {
+  const n = pts.length;
+  c.beginPath();
+  c.moveTo((pts[n - 1][0] + pts[0][0]) / 2, (pts[n - 1][1] + pts[0][1]) / 2);
+  pts.forEach((p, i) => { const q = pts[(i + 1) % n]; c.arcTo(p[0], p[1], q[0], q[1], radii[i]); });
+  c.closePath();
+}
+/* 放置方向: 默认箭身在缺陷下方; 会超出图片时依次试 上方 / 右侧 / 左侧, 角落处用斜向 */
+function autoAngle(def, x, y) {
+  let best = -Math.PI / 2, bestOut = Infinity;
+  const P = Math.PI;
+  for (const ang of [-P / 2, P / 2, P, 0, -3 * P / 4, -P / 4, 3 * P / 4, P / 4]) {
+    const a = { def, x, y, ang, s: 1 };
+    const c = centerCtx(a), pad = dims(a).fs * 0.2;
+    const out = Math.max(...arrowPoly(a).map(([lx, ly]) => {
+      const p = toWorld(c, lx, ly);
+      return Math.max(pad - p.x, pad - p.y, p.x + pad - img.naturalWidth, p.y + pad - img.naturalHeight);
+    }));
+    if (out <= 0) return ang;
+    if (out < bestOut) { bestOut = out; best = ang; }
   }
-  return inside;
+  return best;
 }
 
 /* ================= 绘制 ================= */
@@ -236,73 +240,73 @@ function draw() {
 }
 
 function drawAnn(c, a, isSel) {
+  const { fs, cn, upright, HL, SL, AL, RC } = dims(a);
   const cc = centerCtx(a);
-  const { AW, AL, RC, head, shaft, fs } = dims(a);
-  const poly = arrowPoly(a);
-  const lw = Math.max(2.5, AW * 0.016);
+  const edge = isSel ? SEL_Y : WHITE;
+  // 阴影以画布像素为单位 → 乘当前缩放, 使屏幕预览与保存的图片一致
+  const t = c.getTransform(), k = Math.hypot(t.a, t.b);
+  const shadow = () => { c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = fs * 0.3 * k; c.shadowOffsetY = fs * 0.1 * k; };
 
-  // —— 缺陷点红圈(白底+红圈, 与箭头相连) ——
-  c.lineWidth = RC * 0.34; c.strokeStyle = 'rgba(255,255,255,.95)';
+  // —— 缺陷红圈 (中心不打点, 避免盖住针眼等小缺陷) ——
+  c.save(); shadow();
+  c.strokeStyle = edge; c.lineWidth = fs * 0.38;
   c.beginPath(); c.arc(a.x, a.y, RC, 0, Math.PI * 2); c.stroke();
-  c.lineWidth = RC * 0.20; c.strokeStyle = RED;
+  c.restore();
+  c.strokeStyle = RED; c.lineWidth = fs * 0.18;
   c.beginPath(); c.arc(a.x, a.y, RC, 0, Math.PI * 2); c.stroke();
-  // 圈心小点
-  c.fillStyle = RED;
-  c.beginPath(); c.arc(a.x, a.y, RC * 0.10, 0, Math.PI * 2); c.fill();
 
-  // —— 箭头本体: 红底 + 白描边(圆角) ——
+  // —— 箭头: 圆角 + 白边 + 阴影 ——
   c.save();
   c.translate(cc.x, cc.y); c.rotate(cc.rotA);
-  c.lineJoin = 'round'; c.lineCap = 'round';
-  c.beginPath();
-  c.moveTo(poly[0][0], poly[0][1]);
-  for (let i = 1; i < poly.length; i++) c.lineTo(poly[i][0], poly[i][1]);
-  c.closePath();
+  roundPath(c, arrowPoly(a), [.12, .08, .12, .45, .45, .12, .08].map(r => r * fs));
+  c.lineJoin = 'round';
+  c.strokeStyle = edge; c.lineWidth = fs * (isSel ? 0.42 : 0.28);
+  c.save(); shadow(); c.stroke(); c.restore();
   c.fillStyle = RED; c.fill();
-  c.strokeStyle = isSel ? SEL_Y : WHITE;
-  c.lineWidth = lw * (isSel ? 2.2 : 1);
-  c.stroke();
   c.restore();
 
-  // —— 白字: 沿箭杆竖排(仿 PPT vert), 字符保持正立 ——
-  const cn = DEFECTS[a.def].cn;
-  const chars = [...cn];
-  const n = chars.length;
-  const step = shaft * 0.94 / Math.max(n, 1);
-  const y0 = head / 2;                    // 文字块中心 = 箭杆区域中点(局部坐标)
+  // —— 白色中文: 永远从上到下 / 从左到右, 不会倒置 ——
+  const mid = toWorld(cc, 0, -AL / 2 + HL + SL / 2 - fs * 0.1);
   c.save();
   c.font = `700 ${fs}px ${FONT}`;
   c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.fillStyle = '#fff';
-  chars.forEach((ch, i) => {
-    const ly = y0 + (i - (n - 1) / 2) * step;   // 第一个字在最上面(仿 PPT 竖排)
-    const w = toWorld(cc, 0, ly);
-    c.fillText(ch, w.x, w.y);
-  });
+  c.fillStyle = WHITE;
+  if (upright) {
+    const flip = Math.sin(a.ang) < 0 ? -1 : 1;      // (ux,uy) 始终指向屏幕下方
+    const ux = Math.cos(a.ang) * flip, uy = Math.sin(a.ang) * flip;
+    const chars = [...cn];
+    chars.forEach((ch, i) => {
+      const d = (i - (chars.length - 1) / 2) * fs * 1.08;
+      c.fillText(ch, mid.x + ux * d, mid.y + uy * d);
+    });
+  } else {
+    c.translate(mid.x, mid.y);
+    c.rotate(Math.cos(a.ang) < 0 ? a.ang + Math.PI : a.ang);
+    c.fillText(cn, 0, 0);
+  }
   c.restore();
 
-  // —— 选中: 尾部旋转手柄(加大便于触摸) ——
-  if (isSel) {
-    const tail = toWorld(cc, 0, AL / 2 + AW * 0.30);
-    c.fillStyle = SEL_Y; c.strokeStyle = NAVY; c.lineWidth = Math.max(2.5, AW * 0.02);
-    c.beginPath(); c.arc(tail.x, tail.y, AW * 0.16, 0, Math.PI * 2); c.fill(); c.stroke();
-    // 手柄内画旋转箭头图标
-    c.strokeStyle = NAVY; c.lineWidth = Math.max(2, AW * 0.028); c.lineCap = 'round';
-    const hr = AW * 0.085;
-    c.beginPath(); c.arc(tail.x, tail.y, hr, -0.6, Math.PI * 1.15); c.stroke();
-    const ea = Math.PI * 1.15;
-    c.beginPath();
-    c.moveTo(tail.x + hr * Math.cos(ea), tail.y + hr * Math.sin(ea));
-    c.lineTo(tail.x + hr * Math.cos(ea) + hr * 0.55 * Math.cos(ea - 0.5),
-             tail.y + hr * Math.sin(ea) + hr * 0.55 * Math.sin(ea - 0.5));
-    c.moveTo(tail.x + hr * Math.cos(ea), tail.y + hr * Math.sin(ea));
-    c.lineTo(tail.x + hr * Math.cos(ea) + hr * 0.55 * Math.cos(ea + 0.5),
-             tail.y + hr * Math.sin(ea) + hr * 0.55 * Math.sin(ea + 0.5));
-    c.stroke();
-    c.strokeStyle = 'rgba(255,210,77,.55)'; c.setLineDash([5, 5]); c.lineWidth = 1.5;
-    c.beginPath(); c.moveTo(cc.x, cc.y); c.lineTo(tail.x, tail.y); c.stroke();
-    c.setLineDash([]);
-  }
+  if (isSel) drawHandle(c, a);
+}
+
+/* —— 选中: 尾部旋转手柄 (屏幕上至少约 13px 半径) —— */
+function handleOf(a) {
+  const { AL, fs } = dims(a);
+  const r = Math.max(fs * 0.55, 13 / viewScale);
+  return { ...toWorld(centerCtx(a), 0, AL / 2 + fs * 0.3 + r), r };
+}
+function drawHandle(c, a) {
+  const { x, y, r } = handleOf(a);
+  c.fillStyle = SEL_Y; c.strokeStyle = NAVY; c.lineWidth = r * 0.12;
+  c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke();
+  const h = r * 0.5, e = Math.PI * 1.15;
+  c.lineWidth = r * 0.17; c.lineCap = 'round';
+  c.beginPath(); c.arc(x, y, h, -0.6, e); c.stroke();
+  const ex = x + h * Math.cos(e), ey = y + h * Math.sin(e);
+  c.beginPath();
+  c.moveTo(ex, ey); c.lineTo(ex + h * .55 * Math.cos(e - .5), ey + h * .55 * Math.sin(e - .5));
+  c.moveTo(ex, ey); c.lineTo(ex + h * .55 * Math.cos(e + .5), ey + h * .55 * Math.sin(e + .5));
+  c.stroke();
 }
 
 /* ================= 命中测试 ================= */
@@ -313,20 +317,15 @@ function toLocal(a, p) {
   return { x: dx * ca - dy * sa, y: dx * sa + dy * ca };
 }
 function hitAnn(a, p) {
-  const { AW, AL, RC } = dims(a);
-  // 红圈/缺陷点附近容易点中
-  if (Math.hypot(p.x - a.x, p.y - a.y) < Math.max(AW * 0.45, RC * 1.4)) return true;
+  const { HW, AL, RC } = dims(a);
+  const tol = 22 / viewScale;                       // 触摸容差 = 屏幕 22px
+  if (Math.hypot(p.x - a.x, p.y - a.y) < Math.max(RC * 1.3, tol)) return true;
   const lp = toLocal(a, p);
-  const inside = pointInPoly(lp, arrowPoly(a));
-  if (inside) return true;
-  // 放宽: 包围盒
-  return Math.abs(lp.x) <= AW * 0.75 && lp.y >= -AL * 0.6 && lp.y <= AL * 0.75;
+  return Math.abs(lp.x) <= Math.max(HW / 2, tol) && Math.abs(lp.y) <= AL / 2 + tol / 2;
 }
 function hitHandle(a, p) {
-  const { AW, AL } = dims(a);
-  const cc = centerCtx(a);
-  const t = toWorld(cc, 0, AL / 2 + AW * 0.30);
-  return Math.hypot(p.x - t.x, p.y - t.y) < AW * 0.42;   // 触摸区域放大
+  const h = handleOf(a);
+  return Math.hypot(p.x - h.x, p.y - h.y) < Math.max(h.r * 1.4, 22 / viewScale);
 }
 
 /* ================= 触摸交互 ================= */
@@ -356,8 +355,7 @@ cv.addEventListener('pointerdown', e => {
   if (armed >= 0) {
     const w = img.naturalWidth, h = img.naturalHeight;
     const px = Math.max(0, Math.min(w, p.x)), py = Math.max(0, Math.min(h, p.y));
-    // 默认箭头朝上(tip 朝上,身体在缺陷下方); 缺陷靠近顶部则翻转(tip 朝下)
-    const ang = py < h * 0.30 ? Math.PI / 2 : -Math.PI / 2;
+    const ang = autoAngle(armed, px, py);   // 保证整个箭头在图片内
     const a = { def: armed, x: px, y: py, ang, s: 1 };
     anns.push(a); sel = anns.length - 1; showSel(); draw();
     return;
