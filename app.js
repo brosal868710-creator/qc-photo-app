@@ -632,35 +632,70 @@ function placeSelBar() {
 }
 
 /* ================= 保存导出 (JPG) ================= */
-$('btnSave').onclick = async () => {
-  if (!img) return;
-  const pid = photoId, state = snap();
-  const out = document.createElement('canvas');
-  out.width = img.naturalWidth; out.height = img.naturalHeight;
-  const octx = out.getContext('2d');
-  octx.fillStyle = '#fff'; octx.fillRect(0, 0, out.width, out.height);   // JPG 没有透明色
-  octx.drawImage(img, 0, 0);
-  // 原图坐标直接绘制(不导出选中态)
-  anns.forEach(a => drawAnn(octx, a, false));
-  // 日期角标 = 照片日期
-  const W = out.width, H = out.height, d = new Date(photoTime), ds = ymd(d);
-  octx.font = `700 ${Math.max(22, W*0.012)}px sans-serif`;
-  octx.textAlign='right'; octx.textBaseline='bottom';
-  octx.lineWidth=8; octx.strokeStyle='rgba(255,255,255,.85)'; octx.strokeText(ds,W-16,H-14);
-  octx.fillStyle=NAVY; octx.fillText(ds,W-16,H-14);
+// 安卓/电脑: 点一次直接下载到手机 (相册的 Download 相簿), 然后弹出成功提示.
+// iPhone/iPad: 网页不能直接写入相册, 只能经系统分享菜单里的"存储图像".
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-  const blob = await new Promise(r => out.toBlob(r, 'image/jpeg', 0.9));
-  const fname = `QC不良照片_${ds}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.jpg`;
-  const file = new File([blob], fname, { type: 'image/jpeg' });
-  const done = () => { if (pid !== photoId) return; savedState = state; saveDraft(); toast('✅ បានរក្សាទុក'); };
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: fname }); done(); return; }
-    catch (e) { if (e.name === 'AbortError') return; }
+function freeName(base) {      // 同名文件会让手机问"是否再次下载" → 重名时加 _2, _3
+  let used = [];
+  try { used = JSON.parse(localStorage.getItem('qc-names')) || []; } catch (e) {}
+  let name = base + '.jpg';
+  for (let n = 2; used.includes(name); n++) name = `${base}_${n}.jpg`;
+  try { localStorage.setItem('qc-names', JSON.stringify([...used, name].slice(-300))); } catch (e) {}
+  return name;
+}
+let popTimer;
+function showSaved(title, sub) {
+  const p = $('savedPop');
+  $('savedTitle').textContent = title; $('savedSub').textContent = sub;
+  p.classList.add('hidden'); void p.offsetWidth; p.classList.remove('hidden');   // 连续保存时重新弹出
+  clearTimeout(popTimer); popTimer = setTimeout(() => p.classList.add('hidden'), 2000);
+}
+
+let saving = false, justSaved = '';
+$('btnSave').onclick = async () => {
+  const pid = photoId, state = snap();
+  if (!img || saving || justSaved === pid + state) return;     // 连点两下只下载一次
+  saving = true; $('btnSave').disabled = true;
+  try {
+    const out = document.createElement('canvas');
+    out.width = img.naturalWidth; out.height = img.naturalHeight;
+    const octx = out.getContext('2d');
+    octx.fillStyle = '#fff'; octx.fillRect(0, 0, out.width, out.height);   // JPG 没有透明色
+    octx.drawImage(img, 0, 0);
+    // 原图坐标直接绘制(不导出选中态)
+    anns.forEach(a => drawAnn(octx, a, false));
+    // 日期角标 = 照片日期
+    const W = out.width, H = out.height, d = new Date(photoTime), ds = ymd(d);
+    octx.font = `700 ${Math.max(22, W*0.012)}px sans-serif`;
+    octx.textAlign='right'; octx.textBaseline='bottom';
+    octx.lineWidth=8; octx.strokeStyle='rgba(255,255,255,.85)'; octx.strokeText(ds,W-16,H-14);
+    octx.fillStyle=NAVY; octx.fillText(ds,W-16,H-14);
+
+    const blob = await new Promise(r => out.toBlob(r, 'image/jpeg', 0.9));
+    if (!blob) throw new Error('toBlob');
+    const base = `QC不良照片_${ds}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    const done = (title, sub) => {
+      justSaved = pid + state; setTimeout(() => { justSaved = ''; }, 1500);
+      showSaved(title, sub);
+      if (pid === photoId) { savedState = state; saveDraft(); }
+    };
+    if (isIOS) {
+      const file = new File([blob], base + '.jpg', { type: 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); done('ជោគជ័យ', ''); return; }
+        catch (e) { if (e.name === 'AbortError') return; }
+      }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = freeName(base); a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    done('ទាញយកបានជោគជ័យ', isIOS ? 'រកមើលក្នុង Files → Downloads' : 'រកមើលក្នុង Gallery → Download');
+  } catch (e) {
+    toast('❌ រក្សាទុកមិនបាន សូមសាកម្ដងទៀត');
+  } finally {
+    saving = false; $('btnSave').disabled = !img;
   }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = fname; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  done();
 };
 
 /* ================= PWA ================= */
