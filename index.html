@@ -19,7 +19,7 @@
   <div class="brand">
     <div class="brand-icon">🔍</div>
     <div class="brand-text">
-      <div class="logo">QC 标注 <span class="logo-km">កំហុសផ្សា</span></div>
+      <div class="logo">QC 标注 <span class="logo-km">កំហុស</span></div>
       <div id="markerCount" class="subtitle">កត់សម្គាល់កំហុសក្នុងរូបថត</div>
     </div>
   </div>
@@ -77,21 +77,17 @@
 
   <!-- ===== Bottom sheet: ជ្រើសប្រភេទកំហុស (បត់ចូល/បើកបាន) ===== -->
   <section id="defectPanel" class="defect-panel collapsed">
-    <button id="sheetHandle" class="sheet-handle" aria-expanded="false">
+    <button id="sheetHandle" class="sheet-handle" aria-expanded="false" aria-label="បើក ឬបិទបញ្ជីកំហុស">
       <span class="grabber"></span>
-      <span class="sheet-handle-row">
-        <span class="sheet-title">🏷️ ជ្រើសប្រភេទកំហុស</span>
-        <span id="armedName" class="armed-name">មិនទាន់ជ្រើស</span>
-        <span class="chevron">⌃</span>
-      </span>
     </button>
+    <div id="groupTabs" class="group-tabs" role="group" aria-label="ក្រុម"></div>
     <div class="sheet-body">
       <div class="search-row">
         <span class="search-icon">🔎</span>
         <input id="defectSearch" type="search" placeholder="ស្វែងរក… បញ្ចូលឈ្មោះខ្មែរ ឬអក្សរចិន" autocomplete="off">
       </div>
       <div id="defectGrid" class="defect-grid"></div>
-      <div id="noDefect" class="no-defect hidden">រកមិនឃើញកំហុសនេះទេ — សូមសម្អាតប្រអប់ស្វែងរក</div>
+      <div id="noDefect" class="no-defect hidden">រកមិនឃើញក្នុងក្រុមនេះទេ — សូមសម្អាតប្រអប់ស្វែងរក ឬប្ដូរក្រុម</div>
     </div>
   </section>
 

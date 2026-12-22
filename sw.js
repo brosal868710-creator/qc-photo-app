@@ -1,5 +1,5 @@
 /* QC 不良照片标注 — 离线 Service Worker (cache-first) */
-const CACHE = 'qc-photo-v11';
+const CACHE = 'qc-photo-v12';
 const ASSETS = [
   './',
   './index.html',

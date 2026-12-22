@@ -2,28 +2,90 @@
    រចនាសញ្ញាដូច PPT ដើម: ប្រអប់ព្រួញក្រហម (block arrow) + អក្សរចិនសទិន្នពណ៌លើ */
 'use strict';
 
-/* ================= 数据: 19 种不良 (ខ្មែរ = ជម្រើស UI, 中文 = លើរូប) ================= */
-const DEFECTS = [
-  { km: 'ផ្សាប្រេះសាច់បំពង់',      cn: '开裂' },
-  { km: 'ផ្សាធ្លុះសាច់បំពង់',      cn: '焊破' },
-  { km: 'ភ្លេចថ្នេរផ្សា',          cn: '漏焊' },
-  { km: 'ភ្នែកម្ជុល',             cn: '针眼' },
-  { km: 'ស្នាមផត',              cn: '凹陷' },
-  { km: 'មុខតំណរផ្សាខុសគ្នា',    cn: '管料搭接偏心' },
-  { km: 'ភ្នែកត្រី',              cn: '鱼眼/熔坑' },
-  { km: 'ផ្សាឆេះម៉ាស់',          cn: '电击伤' },
-  { km: 'ផ្សាខុសវៀច',          cn: '焊道偏心' },
-  { km: 'ចំណុចផ្តើមបញ្ចប់ខុស',  cn: '起止点不良' },
-  { km: 'ទំហំថ្នេរផ្សាខុសគ្នា',    cn: '宽窄不一' },
-  { km: 'គម្លាតស្រកាត្រី',        cn: '鱼鳞片间隙' },
-  { km: 'ទំហំស្រកាត្រី',          cn: '鱼鳞片宽度' },
-  { km: 'ប៉ោងខ្ពស់ពេក',         cn: '堆焊' },
-  { km: 'ផ្សាស៊ីសាច់បំពង់',      cn: '咬边' },
-  { km: 'ស្រកាត្រីផ្សាពីរដង',    cn: '焊道重叠' },
-  { km: 'ផ្សាអត់ដល់គ្នា',        cn: '填充不足' },
-  { km: 'ស្នាមដាច់សាច់បំពង់',    cn: '碰刮伤' },
-  { km: 'ផ្សាបែកទឹកអន្សា',      cn: '焊渣' },
-];
+/* ================= 数据: 3 个组的不良 (ខ្មែរ = ជម្រើស UI, 中文 = លើរូប) ================= */
+const GROUPS = {
+  weld:   { km: 'ផ្សា',        cn: '焊接组' },
+  primer: { km: 'បាញ់ទ្រនាប់',   cn: '底漆组' },
+  paint:  { km: 'បាញ់ថ្នាំ',      cn: '喷漆组' },
+};
+// 草稿按下标记录缺陷: 已有条目不要插入、删除或换顺序;
+// 新增缺陷请在最后另写一行 addDefects('组', [['中文', 'ខ្មែរ']]);
+const DEFECTS = [];
+const addDefects = (g, list) => list.forEach(([cn, km]) => DEFECTS.push({ g, cn, km }));
+addDefects('weld', [
+  ['开裂', 'ផ្សាប្រេះសាច់បំពង់'],
+  ['焊破', 'ផ្សាធ្លុះសាច់បំពង់'],
+  ['漏焊', 'ភ្លេចថ្នេរផ្សា'],
+  ['针眼', 'ភ្នែកម្ជុល'],
+  ['凹陷', 'ស្នាមផត'],
+  ['管料搭接偏心', 'មុខតំណរផ្សាខុសគ្នា'],
+  ['鱼眼/熔坑', 'ភ្នែកត្រី'],
+  ['电击伤', 'ផ្សាឆេះម៉ាស់'],
+  ['焊道偏心', 'ផ្សាខុសវៀច'],
+  ['起止点不良', 'ចំណុចផ្តើមបញ្ចប់ខុស'],
+  ['宽窄不一', 'ទំហំថ្នេរផ្សាខុសគ្នា'],
+  ['鱼鳞片间隙', 'គម្លាតស្រកាត្រី'],
+  ['鱼鳞片宽度', 'ទំហំស្រកាត្រី'],
+  ['堆焊', 'ប៉ោងខ្ពស់ពេក'],
+  ['咬边', 'ផ្សាស៊ីសាច់បំពង់'],
+  ['焊道重叠', 'ស្រកាត្រីផ្សាពីរដង'],
+  ['填充不足', 'ផ្សាអត់ដល់គ្នា'],
+  ['碰刮伤', 'ស្នាមដាច់សាច់បំពង់'],
+  ['焊渣', 'ផ្សាបែកទឹកអន្សា'],
+]);
+addDefects('primer', [
+  ['针眼', 'ភ្នែកម្ជុល'],
+  ['凹陷', 'ផត'],
+  ['碰刮伤', 'ស្នាមដាច់សាច់បំពង់'],
+  ['磨痕印', 'ស្នាមខាត់'],
+  ['凸起过高', 'ប៉ោងខ្ពស់ពេក'],
+  ['漏装防漆螺丝', 'ភ្លេចដាក់ខ្ចៅការពារ'],
+  ['开裂', 'ផ្សាប្រេះសាច់បំពង់'],
+  ['焊破', 'ផ្សាធ្លុះសាច់បំពង់'],
+  ['漏焊', 'ភ្លេចថ្នេរផ្សា'],
+  ['鱼眼/熔坑', 'ភ្នែកត្រី'],
+  ['电击伤', 'ផ្សាឆេះម៉ាស់'],
+  ['焊道错位', 'ផ្សាខុសកន្លែង'],
+  ['起止点不良', 'ចំណុចផ្តើមនិងបញ្ចប់មិនល្អ'],
+  ['宽窄不一', 'ទំហំថ្នេរផ្សាខុសគ្នា'],
+  ['鱼鳞片间隙', 'គម្លាតស្រកាត្រី'],
+  ['咬边', 'ផ្សាស៊ីសាច់បំពង់'],
+  ['焊道重叠', 'ថ្នេរផ្សាត្រួតលើគ្នា'],
+  ['焊渣', 'ផ្សាបែកទឹកអន្សា'],
+  ['硼砂残留', 'សំណល់ទឹកអន្សា'],
+  ['铜焊虚焊、缺铜、溢铜', 'ផ្សាស្ពាន់ផ្សាដែក/ទឹកអន្សាស្ពាន់ខ្វះ /ហៀរ'],
+  ['皮膜不可有水锈', 'ការជម្រះមិនអាចមានកំណទឹកអាស៊ីត'],
+  ['漏倒角', 'ភ្លេចឃ្វាលមាត់កាត់'],
+  ['管料弯曲变形', 'ចំណុចកោងបំពង់ទីបវៀច'],
+  ['泥板取付歪斜', 'ខ្ចៅកាត់តាប៊ូវៀច'],
+]);
+addDefects('paint', [
+  ['标纸对齐度', 'កម្រិតស៊ីមេទ្រីគ្នា'],
+  ['渗色/锯齿状', 'ស្ថានភាពធ្មេញរណា'],
+  ['起泡', 'ហើបចូលខ្យល់'],
+  ['鱼眼', 'ភ្នែកត្រី'],
+  ['碰刮伤', 'ស្នាមដាច់សាច់បំពង់'],
+  ['标纸不良', 'តែមមិនល្អ'],
+  ['凹陷', 'ផត'],
+  ['修补痕', 'ស្នាមកែរ'],
+  ['杂质', 'ជាប់កំទេចគ្រាប់ខ្សាច់'],
+  ['脏污', 'ប្រលាក់'],
+  ['标纸位置不对', 'ទីតាំងតែមមិនត្រឹមត្រូវ'],
+  ['标纸不对称', 'តែមមិនត្រូវស៊ីគ្នា'],
+  ['标纸缺失', 'តែមដាច់រលាត់'],
+  ['雾面', 'ផ្ទៃព្រាល/លាយពណ៌'],
+  ['橘皮', 'ជ្រួញ'],
+  ['针孔', 'រន្ធស្រមោច'],
+  ['消光不良', 'ទឹកស្រអាប់មិនល្អ'],
+  ['防漆不良', 'ការពារទឹកថ្នាំមិនល្អ'],
+  ['流垂', 'ហូរជ្រាប'],
+  ['漏喷金油', 'ភ្លេចបាញ់ទឹករលោង'],
+  ['色差', 'ខុសពណ៌'],
+  ['喷涂不良', 'បាញ់ថ្នាំមិនបានល្អ'],
+  ['波浪型贴标', 'តែមបិទរលក'],
+  ['微划伤', 'ស្នាមកូត'],
+  ['残留物', 'សំណល់'],
+]);
 
 /* ================= 状态 ================= */
 const cv = document.getElementById('cv');
@@ -58,42 +120,64 @@ DEFECTS.forEach((d, i) => {
 });
 const btns = [...grid.children];
 
-/* ===== Bottom sheet + ស្វែងរកកំហុស + ចំនួនសញ្ញា ===== */
-const sheetPanel = $('defectPanel'), sheetHandle = $('sheetHandle');
-const armedNameEl = $('armedName'), markerCountEl = $('markerCount');
+/* ===== Bottom sheet: ប៊ូតុងក្រុម + ស្វែងរកកំហុស + ចំនួនសញ្ញា ===== */
+const sheetPanel = $('defectPanel'), sheetHandle = $('sheetHandle'), markerCountEl = $('markerCount');
 const defectSearch = $('defectSearch'), noDefectEl = $('noDefect');
+let group = 'weld';                       // 当前组; 记在手机里, 下次打开还是自己的组
+try { const g = localStorage.getItem('qc-group'); if (g in GROUPS) group = g; } catch (e) {}
+
+const tabs = Object.entries(GROUPS).map(([id, g]) => {
+  const b = document.createElement('button');
+  b.className = 'group-tab'; b.dataset.group = id;
+  b.innerHTML = `<span class="km">${g.km}</span><span class="cn">${g.cn}<i class="chev">⌃</i></span>`;
+  b.onclick = () => pickGroup(id);
+  $('groupTabs').appendChild(b);
+  return b;
+});
 function setSheet(open) {
-  if (!sheetPanel || !sheetHandle) return;
   sheetPanel.classList.toggle('collapsed', !open);
   sheetHandle.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
-function updateArmedLabel() {
-  if (!armedNameEl) return;
-  armedNameEl.textContent = armed >= 0 ? DEFECTS[armed].cn + ' · ' + DEFECTS[armed].km : 'មិនទាន់ជ្រើស';
-  armedNameEl.classList.toggle('on', armed >= 0);
-}
+function openSheet() { deselect(); setSheet(true); draw(); }   // 面板打开时照片区很小, 不再叠加编辑工具栏
 function applyFilter() {
-  const q = defectSearch ? defectSearch.value.trim().toLowerCase() : '';
+  const q = defectSearch.value.trim().toLowerCase();
   let visible = 0;
-  btns.forEach(b => { const show = !q || (b.dataset.search || '').includes(q); b.style.display = show ? '' : 'none'; if (show) visible++; });
-  if (noDefectEl) noDefectEl.classList.toggle('hidden', visible > 0);
+  btns.forEach((b, i) => {
+    const show = DEFECTS[i].g === group && (!q || b.dataset.search.includes(q));
+    b.style.display = show ? '' : 'none'; if (show) visible++;
+  });
+  noDefectEl.classList.toggle('hidden', visible > 0);
 }
+function showGroup() {
+  tabs.forEach(t => { const on = t.dataset.group === group; t.classList.toggle('on', on); t.setAttribute('aria-pressed', on); });
+  sheetPanel.dataset.group = group;       // 缺陷按钮用本组颜色
+  applyFilter();
+}
+function pickGroup(id) {
+  if (id === group && !sheetPanel.classList.contains('collapsed')) { setSheet(false); draw(); return; }   // 再点一次收起
+  if (id !== group) {
+    group = id;
+    try { localStorage.setItem('qc-group', id); } catch (e) {}
+    if (armed >= 0 && DEFECTS[armed].g !== id) disarm();       // 换组后不会误放别组的缺陷
+    defectSearch.value = ''; showGroup(); grid.scrollTop = 0;
+  }
+  openSheet();
+}
+function disarm() { armed = -1; btns.forEach(b => b.classList.remove('armed')); placeHint.classList.add('hidden'); }
 function deselect() { sel = -1; selBar.classList.add('hidden'); }
-if (sheetHandle) sheetHandle.onclick = () => {
-  const open = sheetPanel.classList.contains('collapsed');
-  if (open) deselect();               // 面板打开时照片区很小, 不再叠加编辑工具栏
-  setSheet(open); draw();
+sheetHandle.onclick = () => {
+  if (sheetPanel.classList.contains('collapsed')) openSheet(); else { setSheet(false); draw(); }
 };
-if (defectSearch) defectSearch.addEventListener('input', applyFilter);
+defectSearch.addEventListener('input', applyFilter);
+showGroup();
 
 function arm(i) {
   armed = (armed === i) ? -1 : i;   // 再点一次取消
   sel = -1;
   btns.forEach((b, j) => b.classList.toggle('armed', j === armed));
   selBar.classList.add('hidden');
-  updateArmedLabel();
   if (armed >= 0 && img) {
-    placeHint.textContent = `点选照片上的问题位置 → 放置「${DEFECTS[armed].cn}」`;
+    placeHint.textContent = `ចុចលើរូបដើម្បីដាក់៖ ${DEFECTS[armed].km} · ${DEFECTS[armed].cn}`;
     placeHint.classList.remove('hidden');
     setSheet(false);   // បិទបញ្ជីកំហុស ដើម្បីឱ្យផ្ទាំងរូបធំងាយចុចដាក់សញ្ញា
   } else {
@@ -209,13 +293,10 @@ async function loadFile(f, restore) {
     if (seq !== loadSeq) return;
     img = im; photoTime = time; photoId = restore ? restore.id : Date.now();
     anns = restore ? restore.anns : []; savedState = restore ? restore.saved : null;
-    undoStack = []; updateUndo(); sel = -1; armed = -1; view.scale = null;
-    btns.forEach(b => b.classList.remove('armed'));
-    placeHint.classList.add('hidden'); selBar.classList.add('hidden');
+    undoStack = []; updateUndo(); deselect(); disarm(); view.scale = null;
     emptyHint.classList.add('hidden');
     $('btnSave').disabled = false;
-    updateArmedLabel();
-    if (defectSearch) { defectSearch.value = ''; applyFilter(); }
+    defectSearch.value = ''; applyFilter();
     setSheet(!restore);   // បើកបញ្ជីកំហុសភ្លាមៗសម្រាប់រូបថ្មី; ពេលស្ដារការងារ បង្ហាញរូបវិញ
     if (!restore) { draftPut('photo', { id: photoId, blob: f, time }); saveDraft(); }
     resize(); draw();
@@ -253,7 +334,7 @@ $('btnRot').onclick = () => {   // 每按一次顺时针转 45°
   if (sel < 0 || !anns[sel]) return;
   edit(() => { anns[sel].ang += Math.PI / 4; });
 };
-$('btnDone').onclick = () => { deselect(); armed = -1; btns.forEach(b=>b.classList.remove('armed')); placeHint.classList.add('hidden'); updateArmedLabel(); setSheet(true); draw(); };
+$('btnDone').onclick = () => { disarm(); openSheet(); };
 
 /* ================= 视图变换 (双指缩放 · 平移) ================= */
 // view.scale = null → 整张照片适应舞台; 否则为放大后的缩放值 (屏幕px / 图片px)
@@ -300,19 +381,25 @@ $('btnFit').onclick = () => { view.scale = null; fit(); draw(); };
    局部坐标: 原点在箭头中心, 箭头朝上(tip 朝 -Y).  世界: (a.x, a.y)=缺陷点, ang=中心→tip 方向.
    所有尺寸由字号 fs 推导 → 字与箭头比例固定; 缺陷名越长箭杆越长, 字号不缩小.          */
 const measureCtx = document.createElement('canvas').getContext('2d');
+// 很长的缺陷名 (超过 8 字) 在第一个顿号处分两行, 否则箭头会伸出照片
+function labelLines(cn) {
+  const i = cn.indexOf('、');
+  return [...cn].length > 8 && i > 0 ? [cn.slice(0, i), cn.slice(i + 1)] : [cn];
+}
 function dims(a) {
   const fs = Math.min(img.naturalWidth, img.naturalHeight) * 0.052 * (a.s || 1);
   const cn = DEFECTS[a.def].cn;
   // 接近竖直(±25°) → 逐字竖排; 其他角度 → 整行沿箭杆排
   const upright = Math.abs(Math.cos(a.ang)) < 0.42;
   measureCtx.font = `700 ${fs}px ${FONT}`;
-  const textLen = upright ? [...cn].length * fs * 1.08 : measureCtx.measureText(cn).width;
-  const W = fs * 1.7;                               // 箭杆宽
-  const HW = fs * 3.15;                             // 箭头宽
+  const lines = labelLines(cn), chars = Math.max(...lines.map(l => [...l].length));
+  const textLen = upright ? chars * fs * 1.08 : Math.max(...lines.map(l => measureCtx.measureText(l).width));
+  const W = fs * (lines.length > 1 ? 2.9 : 1.7);    // 箭杆宽
+  const HW = W + fs * 1.45;                         // 箭头宽
   const HL = fs * 1.55;                             // 箭头长
   const SL = Math.max(fs * 3, textLen + fs * 0.8);  // 箭杆长
   const RC = fs * 1.15;                             // 缺陷红圈半径
-  return { fs, cn, upright, W, HW, HL, SL, AL: HL + SL, RC };
+  return { fs, lines, chars, upright, W, HW, HL, SL, AL: HL + SL, RC };
 }
 /* 局部(箭头朝上,中心原点) → 世界 */
 function toWorld(c, lx, ly) {
@@ -383,7 +470,7 @@ function draw() {
 }
 
 function drawAnn(c, a, isSel) {
-  const { fs, cn, upright, HL, SL, AL, RC } = dims(a);
+  const { fs, lines, chars, upright, HL, SL, AL, RC } = dims(a);
   const cc = centerCtx(a);
   const edge = isSel ? SEL_Y : WHITE;
   // 阴影以画布像素为单位 → 乘当前缩放, 使屏幕预览与保存的图片一致
@@ -419,15 +506,18 @@ function drawAnn(c, a, isSel) {
   if (upright) {
     const flip = Math.sin(a.ang) < 0 ? -1 : 1;      // (ux,uy) 始终指向屏幕下方
     const ux = Math.cos(a.ang) * flip, uy = Math.sin(a.ang) * flip;
-    const chars = [...cn];
-    chars.forEach((ch, i) => {
-      const d = (i - (chars.length - 1) / 2) * fs * 1.08;
-      c.fillText(ch, mid.x + ux * d, mid.y + uy * d);
+    lines.forEach((line, k) => {
+      const side = ((lines.length - 1) / 2 - k) * fs * 1.2;       // 两列时第一列在右
+      [...line].forEach((ch, i) => {
+        const d = (i - (chars - 1) / 2) * fs * 1.08, comma = ch === '、';   // 竖排顿号靠右上
+        c.fillText(ch, mid.x + ux * d + uy * side + (comma ? fs * 0.5 : 0),
+                       mid.y + uy * d - ux * side - (comma ? fs * 0.45 : 0));
+      });
     });
   } else {
     c.translate(mid.x, mid.y);
     c.rotate(Math.cos(a.ang) < 0 ? a.ang + Math.PI : a.ang);
-    c.fillText(cn, 0, 0);
+    lines.forEach((line, k) => c.fillText(line, 0, (k - (lines.length - 1) / 2) * fs * 1.2));
   }
   c.restore();
 
