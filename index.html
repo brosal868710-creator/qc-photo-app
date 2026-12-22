@@ -20,11 +20,13 @@
     <div class="brand-icon">🔍</div>
     <div class="brand-text">
       <div class="logo">QC 标注 <span class="logo-km">កំហុសផ្សា</span></div>
-      <div class="subtitle">កត់សម្គាល់កំហុសក្នុងរូបថត</div>
+      <div id="markerCount" class="subtitle">កត់សម្គាល់កំហុសក្នុងរូបថត</div>
     </div>
   </div>
   <div class="hdr-right">
-    <span id="markerCount" class="marker-count">0 សញ្ញា</span>
+    <button id="btnUndo" class="hdr-tool" disabled>
+      <span class="hdr-tool-icon">↩️</span><span>ត្រឡប់</span>
+    </button>
     <button id="btnClear" class="hdr-tool" disabled>
       <span class="hdr-tool-icon">🗑️</span><span>លុបទាំងអស់</span>
     </button>
@@ -105,6 +107,19 @@
     </button>
   </nav>
 </main>
+
+<!-- ប្រអប់សួរបញ្ជាក់ + សារខ្លី -->
+<div id="dlg" class="dlg hidden" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+  <div class="dlg-card">
+    <div id="dlgTitle" class="dlg-title"></div>
+    <div id="dlgMsg" class="dlg-msg"></div>
+    <div class="dlg-actions">
+      <button id="dlgCancel" class="dlg-btn">បោះបង់</button>
+      <button id="dlgOk" class="dlg-btn danger"></button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast hidden" role="status"></div>
 
 <input type="file" id="fileInput" accept="image/*" capture="environment" hidden>
 <input type="file" id="fileInputAny" accept="image/*" hidden>

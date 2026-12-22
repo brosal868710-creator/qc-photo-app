@@ -78,7 +78,12 @@ function applyFilter() {
   btns.forEach(b => { const show = !q || (b.dataset.search || '').includes(q); b.style.display = show ? '' : 'none'; if (show) visible++; });
   if (noDefectEl) noDefectEl.classList.toggle('hidden', visible > 0);
 }
-if (sheetHandle) sheetHandle.onclick = () => setSheet(sheetPanel.classList.contains('collapsed'));
+function deselect() { sel = -1; selBar.classList.add('hidden'); }
+if (sheetHandle) sheetHandle.onclick = () => {
+  const open = sheetPanel.classList.contains('collapsed');
+  if (open) deselect();               // 面板打开时照片区很小, 不再叠加编辑工具栏
+  setSheet(open); draw();
+};
 if (defectSearch) defectSearch.addEventListener('input', applyFilter);
 
 function arm(i) {
@@ -97,49 +102,158 @@ function arm(i) {
   draw();
 }
 
+/* ================= 撤销 · 自动草稿 · 确认框 ================= */
+let undoStack = [];          // 撤销栈 (anns 的 JSON 快照)
+let savedState = null;       // 最后一次保存时的标注; null = 这张照片还没保存过
+let photoId = 0, photoTime = Date.now(), loadSeq = 0;
+const snap = () => JSON.stringify(anns);
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;   // 本地日期
+
+function updateUndo() { $('btnUndo').disabled = !undoStack.length; }
+function remember(before) {                 // 修改后调用, before = 修改前快照
+  if (before === snap()) return;
+  undoStack.push(before);
+  if (undoStack.length > 50) undoStack.shift();
+  updateUndo(); saveDraft();
+}
+function edit(change) { const before = snap(); change(); remember(before); draw(); }
+$('btnUndo').onclick = () => {
+  if (!undoStack.length) return;
+  anns = JSON.parse(undoStack.pop()); sel = -1; selBar.classList.add('hidden');
+  updateUndo(); saveDraft(); draw();
+};
+
+/* 确认框: onOk 在点击事件里同步执行, 才能打开相机/相册 */
+function ask(title, msg, okText, onOk) {
+  $('dlgTitle').textContent = title; $('dlgMsg').textContent = msg; $('dlgOk').textContent = okText;
+  const close = () => $('dlg').classList.add('hidden');
+  $('dlgOk').onclick = () => { close(); onOk(); };
+  $('dlgCancel').onclick = close;
+  $('dlg').onclick = e => { if (e.target === $('dlg')) close(); };
+  $('dlg').classList.remove('hidden');
+}
+let toastTimer;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2600);
+}
+
+/* 自动草稿: 照片 + 标注存在手机里 (IndexedDB), 意外关闭后可恢复 */
+const draftDB = new Promise((ok, fail) => {
+  const r = indexedDB.open('qc-photo', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('draft');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => fail(r.error);
+}).catch(() => null);
+async function draftPut(key, value) {
+  try { (await draftDB).transaction('draft', 'readwrite').objectStore('draft').put(value, key); } catch (e) {}
+}
+async function draftGet(key) {
+  try {
+    const db = await draftDB;
+    return await new Promise((ok, fail) => {
+      const r = db.transaction('draft').objectStore('draft').get(key);
+      r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error);
+    });
+  } catch (e) { return null; }
+}
+function saveDraft() { if (img) draftPut('marks', { id: photoId, anns: JSON.parse(snap()), saved: savedState }); }
+async function restoreDraft() {
+  const [photo, marks] = await Promise.all([draftGet('photo'), draftGet('marks')]);
+  if (!photo || loadSeq) return;                        // 用户已经选了新照片
+  if (marks && marks.id > photo.id) return;             // 新照片没能写进草稿 → 不恢复旧照片
+  const m = marks && marks.id === photo.id ? marks : { anns: [], saved: null };
+  if (m.saved === JSON.stringify(m.anns)) return;       // 已保存过 → 从空白开始
+  loadFile(photo.blob, { id: photo.id, time: photo.time, anns: m.anns, saved: m.saved });
+  toast('បានស្ដារការងារដែលមិនទាន់រក្សាទុក');
+}
+
+/* 照片日期: EXIF 拍摄时间 → 文件时间 → 现在 */
+async function photoTimeOf(f) {
+  try { const t = exifTime(new DataView(await f.slice(0, 262144).arrayBuffer())); if (t) return t; } catch (e) {}
+  return f.lastModified || Date.now();
+}
+function exifTime(v) {
+  if (v.getUint16(0) !== 0xFFD8) return null;                              // 只解析 JPEG
+  for (let p = 2; p + 10 < v.byteLength; p += 2 + v.getUint16(p + 2)) {
+    const marker = v.getUint16(p);
+    if ((marker & 0xFF00) !== 0xFF00 || marker === 0xFFDA) break;
+    if (marker !== 0xFFE1 || v.getUint32(p + 4) !== 0x45786966) continue;  // "Exif"
+    const t = p + 10, le = v.getUint16(t) === 0x4949;
+    const u16 = o => v.getUint16(t + o, le), u32 = o => v.getUint32(t + o, le);
+    const find = (ifd, tag) => {
+      for (let i = 0, n = u16(ifd); i < n; i++) if (u16(ifd + 2 + i * 12) === tag) return ifd + 2 + i * 12;
+      return 0;
+    };
+    const ifd0 = u32(4), sub = find(ifd0, 0x8769);
+    const entry = (sub && find(u32(sub + 8), 0x9003)) || find(ifd0, 0x0132);   // 拍摄时间
+    if (!entry) return null;
+    let s = '';
+    for (let i = 0; i < 19; i++) s += String.fromCharCode(v.getUint8(t + u32(entry + 8) + i));
+    const m = s.match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/);
+    return m && m[1] > '1990' ? new Date(m[1], m[2] - 1, m[3], m[4], m[5], m[6]).getTime() : null;
+  }
+  return null;
+}
+
 /* ================= 图片载入 ================= */
-function loadFile(f) {
+async function loadFile(f, restore) {
   if (!f || !f.type.startsWith('image/')) return;
+  const seq = ++loadSeq;
+  const time = restore ? restore.time : await photoTimeOf(f);
   const url = URL.createObjectURL(f);
   const im = new Image();
   im.onload = () => {
-    img = im; anns = []; sel = -1; armed = -1;
+    URL.revokeObjectURL(url);
+    if (seq !== loadSeq) return;
+    img = im; photoTime = time; photoId = restore ? restore.id : Date.now();
+    anns = restore ? restore.anns : []; savedState = restore ? restore.saved : null;
+    undoStack = []; updateUndo(); sel = -1; armed = -1;
     btns.forEach(b => b.classList.remove('armed'));
     placeHint.classList.add('hidden'); selBar.classList.add('hidden');
     emptyHint.classList.add('hidden');
-    $('btnSave').disabled = $('btnClear').disabled = false;
+    $('btnSave').disabled = false;
     updateArmedLabel();
     if (defectSearch) { defectSearch.value = ''; applyFilter(); }
-    setSheet(true);   // បើកបញ្ជីកំហុសឱ្យជ្រើសភ្លាមៗក្រោយផ្ទុករូប
+    setSheet(!restore);   // បើកបញ្ជីកំហុសភ្លាមៗសម្រាប់រូបថ្មី; ពេលស្ដារការងារ បង្ហាញរូបវិញ
+    if (!restore) { draftPut('photo', { id: photoId, blob: f, time }); saveDraft(); }
     resize(); draw();
-    URL.revokeObjectURL(url);
   };
+  im.onerror = () => { URL.revokeObjectURL(url); toast('មិនអាចបើករូបនេះបានទេ'); };
   im.src = url;
 }
-$('btnPhoto').onclick = () => fileInput.click();           // 后置相机优先
-$('btnGallery').onclick = () => fileAny.click();           // 从相册选图
+/* 换照片前, 如有未保存的标注先确认 */
+function pickPhoto(input) {
+  if (anns.length && savedState !== snap())
+    ask('មានសញ្ញាមិនទាន់រក្សាទុក', `រូបថ្មីនឹងជំនួសរូបនេះ ហើយសញ្ញា ${anns.length} នឹងបាត់។`, 'បន្ត', () => input.click());
+  else input.click();
+}
+$('btnPhoto').onclick = () => pickPhoto(fileInput);           // 后置相机优先
+$('btnGallery').onclick = () => pickPhoto(fileAny);           // 从相册选图
 const _bpe = $('btnPhotoEmpty'), _bge = $('btnGalleryEmpty');   // ប៊ូតុងធំក្នុង empty state
-if (_bpe) _bpe.onclick = () => fileInput.click();
-if (_bge) _bge.onclick = () => fileAny.click();
+if (_bpe) _bpe.onclick = () => pickPhoto(fileInput);
+if (_bge) _bge.onclick = () => pickPhoto(fileAny);
 fileInput.onchange = e => { loadFile(e.target.files[0]); e.target.value=''; };
 fileAny.onchange = e => { loadFile(e.target.files[0]); e.target.value=''; };
 
-$('btnClear').onclick = () => { anns = []; sel = -1; selBar.classList.add('hidden'); draw(); };
-$('btnDel').onclick = () => { if (sel >= 0) { anns.splice(sel, 1); sel = -1; selBar.classList.add('hidden'); draw(); } };
+$('btnClear').onclick = () => {
+  if (!anns.length) return;
+  ask('លុបសញ្ញាទាំងអស់?', `សញ្ញាទាំង ${anns.length} នឹងត្រូវលុប។ បើច្រឡំ ចុច «ត្រឡប់» ដើម្បីយកមកវិញ។`, 'លុបទាំងអស់',
+    () => edit(() => { anns = []; sel = -1; selBar.classList.add('hidden'); }));
+};
+$('btnDel').onclick = () => { if (sel >= 0) edit(() => { anns.splice(sel, 1); sel = -1; selBar.classList.add('hidden'); }); };
 function zoomSel(f) {
   if (sel < 0 || !anns[sel]) return;
-  const a = anns[sel];
-  a.s = Math.max(0.5, Math.min(2.5, (a.s || 1) * f));
-  draw();
+  edit(() => { const a = anns[sel]; a.s = Math.max(0.5, Math.min(2.5, (a.s || 1) * f)); });
 }
 $('btnZoomIn').onclick = () => zoomSel(1.18);
 $('btnZoomOut').onclick = () => zoomSel(1 / 1.18);
 $('btnRot').onclick = () => {   // 每按一次顺时针转 45°
   if (sel < 0 || !anns[sel]) return;
-  anns[sel].ang += Math.PI / 4;
-  draw();
+  edit(() => { anns[sel].ang += Math.PI / 4; });
 };
-$('btnDone').onclick = () => { armed = -1; btns.forEach(b=>b.classList.remove('armed')); placeHint.classList.add('hidden'); updateArmedLabel(); setSheet(true); draw(); };
+$('btnDone').onclick = () => { deselect(); armed = -1; btns.forEach(b=>b.classList.remove('armed')); placeHint.classList.add('hidden'); updateArmedLabel(); setSheet(true); draw(); };
 
 /* ================= 视图变换 ================= */
 function resize() {
@@ -219,7 +333,8 @@ function autoAngle(def, x, y) {
 /* ================= 绘制 ================= */
 function draw() {
   const r = stage.getBoundingClientRect();
-  if (markerCountEl) markerCountEl.textContent = anns.length + ' សញ្ញា';
+  $('btnClear').disabled = !anns.length;
+  if (img && markerCountEl) { markerCountEl.textContent = anns.length + ' សញ្ញា'; markerCountEl.classList.add('count'); }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, r.width, r.height);
   if (!img) return;
@@ -227,8 +342,7 @@ function draw() {
   ctx.drawImage(img, 0, 0);
   // 日期角标(与报告一致)
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const today = new Date();
-  const ds = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+  const ds = ymd(new Date(photoTime));
   ctx.font = `700 ${Math.max(13, r.width*0.022)}px sans-serif`;
   ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
   ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.strokeText(ds, r.width-10, r.height-8);
@@ -237,6 +351,7 @@ function draw() {
   // 标注
   ctx.setTransform(dpr * viewScale, 0, 0, dpr * viewScale, dpr * viewOx, dpr * viewOy);
   anns.forEach((a, i) => drawAnn(ctx, a, i === sel));
+  if (!drag) placeSelBar();
 }
 
 function drawAnn(c, a, isSel) {
@@ -329,9 +444,9 @@ function hitHandle(a, p) {
 }
 
 /* ================= 触摸交互 ================= */
-let drag = null;   // {mode:'move'|'rotate', idx, sx,sy, ax,ay, startAng, startPtr}
+let drag = null;   // {mode:'move'|'rotate', idx, before, cx,cy, ax,ay, startAng, startPtr}
 cv.addEventListener('pointerdown', e => {
-  if (!img) return;
+  if (!img || (drag && !e.isPrimary)) return;
   const rect = cv.getBoundingClientRect();
   const p = toImg(e.clientX - rect.left, e.clientY - rect.top);
   cv.setPointerCapture(e.pointerId);
@@ -339,7 +454,7 @@ cv.addEventListener('pointerdown', e => {
   if (sel >= 0 && anns[sel] && hitHandle(anns[sel], p)) {
     const a = anns[sel];
     // 以 tip(缺陷点)为轴心旋转: 尾部相对 tip 的角度 = ang + PI
-    drag = { mode: 'rotate', idx: sel,
+    drag = { mode: 'rotate', idx: sel, before: snap(),
              startAng: a.ang, startPtr: Math.atan2(p.y - a.y, p.x - a.x) };
     return;
   }
@@ -347,7 +462,7 @@ cv.addEventListener('pointerdown', e => {
   for (let i = anns.length - 1; i >= 0; i--) {
     if (hitAnn(anns[i], p)) {
       sel = i; showSel();
-      drag = { mode: 'move', idx: i, cx: e.clientX, cy: e.clientY, ax: anns[i].x, ay: anns[i].y };
+      drag = { mode: 'move', idx: i, before: snap(), cx: e.clientX, cy: e.clientY, ax: anns[i].x, ay: anns[i].y };
       draw(); return;
     }
   }
@@ -357,7 +472,8 @@ cv.addEventListener('pointerdown', e => {
     const px = Math.max(0, Math.min(w, p.x)), py = Math.max(0, Math.min(h, p.y));
     const ang = autoAngle(armed, px, py);   // 保证整个箭头在图片内
     const a = { def: armed, x: px, y: py, ang, s: 1 };
-    anns.push(a); sel = anns.length - 1; showSel(); draw();
+    const before = snap();
+    anns.push(a); sel = anns.length - 1; setSheet(false); remember(before); showSel(); draw();
     return;
   }
   // 4) 空白 → 取消选中
@@ -369,53 +485,80 @@ cv.addEventListener('pointermove', e => {
   const p = toImg(e.clientX - rect.left, e.clientY - rect.top);
   const a = anns[drag.idx];
   if (drag.mode === 'move') {   // 按屏幕位移计算, 舞台尺寸变化时不跳动
-    a.x = Math.max(0, Math.min(img.naturalWidth, drag.ax + (e.clientX - drag.cx) / viewScale));
-    a.y = Math.max(0, Math.min(img.naturalHeight, drag.ay + (e.clientY - drag.cy) / viewScale));
+    const dx = e.clientX - drag.cx, dy = e.clientY - drag.cy;
+    if (!drag.moved && Math.hypot(dx, dy) < 6) return;   // 轻点时的手指抖动不算移动
+    drag.moved = true;
+    a.x = Math.max(0, Math.min(img.naturalWidth, drag.ax + dx / viewScale));
+    a.y = Math.max(0, Math.min(img.naturalHeight, drag.ay + dy / viewScale));
   } else { // rotate: 以 tip 为轴心, 尾部角度跟随指针
     const cur = Math.atan2(p.y - a.y, p.x - a.x);
     a.ang = drag.startAng + (cur - drag.startPtr);
   }
   draw();
 });
-cv.addEventListener('pointerup', () => { drag = null; });
-cv.addEventListener('pointercancel', () => { drag = null; });
+function endDrag() {
+  if (!drag) return;
+  const { before } = drag; drag = null;
+  setSheet(false); remember(before); draw();
+}
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
 
 function showSel() {
   if (sel < 0 || !anns[sel]) { selBar.classList.add('hidden'); return; }
   const d = DEFECTS[anns[sel].def];
   selName.innerHTML = `${d.km}<span class="cn">${d.cn}</span>`;
   selBar.classList.remove('hidden');
+  placeSelBar();
+}
+/* 工具栏默认在下方; 会挡住选中的箭头(含旋转手柄)时移到上方 */
+function placeSelBar() {
+  let top = false;
+  if (sel >= 0 && anns[sel] && !selBar.classList.contains('hidden')) {
+    const a = anns[sel], c = centerCtx(a), { RC } = dims(a), h = handleOf(a);
+    const ys = arrowPoly(a).map(([x, y]) => toWorld(c, x, y).y)
+      .concat(a.y - RC, a.y + RC, h.y - h.r, h.y + h.r)
+      .map(y => viewOy + y * viewScale);
+    const y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const bar = selBar.offsetHeight + 14, H = stage.clientHeight;
+    const hiddenBelow = Math.max(0, y1 - Math.max(y0, H - bar));   // 放下方时被挡住的高度
+    const hiddenAbove = Math.max(0, Math.min(y1, bar) - y0);        // 放上方时被挡住的高度
+    top = hiddenBelow > hiddenAbove;
+  }
+  selBar.classList.toggle('top', top);
+  placeHint.style.visibility = top ? 'hidden' : '';
 }
 
-/* ================= 保存导出 ================= */
+/* ================= 保存导出 (JPG) ================= */
 $('btnSave').onclick = async () => {
   if (!img) return;
+  const pid = photoId, state = snap();
   const out = document.createElement('canvas');
   out.width = img.naturalWidth; out.height = img.naturalHeight;
   const octx = out.getContext('2d');
+  octx.fillStyle = '#fff'; octx.fillRect(0, 0, out.width, out.height);   // JPG 没有透明色
   octx.drawImage(img, 0, 0);
   // 原图坐标直接绘制(不导出选中态)
-  const bakSel = sel; sel = -1;
   anns.forEach(a => drawAnn(octx, a, false));
-  sel = bakSel;
-  // 日期角标
-  const W = out.width, H = out.height;
-  const today = new Date();
-  const ds = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+  // 日期角标 = 照片日期
+  const W = out.width, H = out.height, d = new Date(photoTime), ds = ymd(d);
   octx.font = `700 ${Math.max(22, W*0.012)}px sans-serif`;
   octx.textAlign='right'; octx.textBaseline='bottom';
   octx.lineWidth=8; octx.strokeStyle='rgba(255,255,255,.85)'; octx.strokeText(ds,W-16,H-14);
   octx.fillStyle=NAVY; octx.fillText(ds,W-16,H-14);
 
-  const blob = await new Promise(r => out.toBlob(r, 'image/png'));
-  const fname = `QC不良照片_${new Date().toISOString().slice(0,10)}_${String(new Date().getHours()).padStart(2,'0')}${String(new Date().getMinutes()).padStart(2,'0')}.png`;
-  if (navigator.canShare && navigator.canShare({ files: [new File([blob], fname, {type:'image/png'})] })) {
-    try { await navigator.share({ files: [new File([blob], fname, {type:'image/png'})], title: fname }); return; }
+  const blob = await new Promise(r => out.toBlob(r, 'image/jpeg', 0.9));
+  const fname = `QC不良照片_${ds}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.jpg`;
+  const file = new File([blob], fname, { type: 'image/jpeg' });
+  const done = () => { if (pid !== photoId) return; savedState = state; saveDraft(); toast('✅ បានរក្សាទុក'); };
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: fname }); done(); return; }
     catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = fname; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  done();
 };
 
 /* ================= PWA ================= */
@@ -423,3 +566,4 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
 resize();
+restoreDraft();
